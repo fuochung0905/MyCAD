@@ -6,6 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using MyCAD.NativeCLI;
+using MyCAD.CSharp.Presentation;
+using MyCAD.CSharp.Dialogs;
 
 namespace MyCAD.CSharp
 {
@@ -30,6 +32,16 @@ namespace MyCAD.CSharp
     {
         private readonly AcDbDatabaseCLI _db = new();
         private readonly List<SceneEntityItem> _entities = new();
+        private readonly ViewManager _viewManager = new();
+        private readonly ViewportManager _viewportManager = new();
+        private readonly SelectionManager _selectionManager = new();
+        private readonly HighlightManager _highlightManager = new();
+        private readonly VisualStyleManager _visualStyleManager = new();
+        private readonly DisplaySettingsManager _displaySettings = new();
+        private readonly LayerManager _layerManager = new();
+        private readonly UcsManager _ucsManager = new();
+        private readonly WorkspaceManager _workspaceManager = new();
+        private readonly Presentation.CommandManager _commandManager = new();
         private readonly DispatcherTimer _hudSyncTimer;
         private int _seq = 1;
         private int _lastSelectedIdx = -1;
@@ -189,8 +201,12 @@ namespace MyCAD.CSharp
         private void Rebuild3DScene()
         {
             GsViewportContainer.ClearScene();
-            foreach (var ent in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
+                if (_selectionManager.HiddenIndices.Contains(i)) continue;
+                var ent = _entities[i];
+                var lrec = _layerManager.Table.GetAt(ent.Layer);
+                if (lrec != null && (lrec.IsOff || lrec.IsFrozen)) continue;
                 if (ent.Mesh != null)
                     GsViewportContainer.AddMeshToScene(ent.Mesh, ent.OffsetX, ent.OffsetY, ent.OffsetZ);
             }
@@ -370,6 +386,39 @@ namespace MyCAD.CSharp
         private void OnViewTop(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 89f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Top); }
         private void OnViewFront(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Front); }
         private void OnViewRight(object sender, RoutedEventArgs e) { ViewCube.SetAngles(0f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Right); }
+        private void OnRibbonLayerChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || LayerRibbonCombo.SelectedItem is not ComboBoxItem cbi) return;
+            string layer = cbi.Content?.ToString() ?? "0";
+            _layerManager.SetCurrent(layer);
+            Log($"> Current Layer: {layer}");
+        }
+
+        private void OnCleanScreenChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool clean = BtnCleanScreen.IsChecked == true;
+            _workspaceManager.CleanScreen = clean;
+            var vis = clean ? Visibility.Collapsed : Visibility.Visible;
+            RibbonDock.Visibility = vis;
+            FeatureTreeDock.Visibility = vis;
+            PropertiesDock.Visibility = vis;
+            CommandDock.Visibility = vis;
+            UpdateHudPopups();
+            Log($"> Clean Screen: {(clean ? "ON" : "OFF")}");
+        }
+
+        private void ApplyDisplaySettings()
+        {
+            ViewCubePopup.IsOpen = _displaySettings.ViewCubeVisible && ModelTab.IsSelected;
+            ViewCube.Opacity = _displaySettings.ViewCubeOpacity;
+            BtnGrid.IsChecked = _displaySettings.GridEnabled;
+            BtnLod.IsChecked = _displaySettings.AutoLodEnabled;
+            BtnLodColors.IsChecked = _displaySettings.LodDebugColors;
+            GsViewportContainer.SetAutoLod(_displaySettings.AutoLodEnabled);
+            GsViewportContainer.SetLodDebugColors(_displaySettings.LodDebugColors);
+        }
+
         private void OnZoomExtents(object sender, RoutedEventArgs e) => GsViewportContainer.ActiveViewport.ZoomExtents();
 
         private void OnCommandButton(object sender, RoutedEventArgs e)
@@ -407,9 +456,11 @@ namespace MyCAD.CSharp
             return _entities.LastOrDefault();
         }
 
-        private void ExecuteCommand(string cmd)
+        private void ExecuteCommand(string rawCmd)
         {
-            switch (cmd.ToUpperInvariant())
+            string cmd = _commandManager.ResolveCommand(rawCmd);
+            if (cmd == "REPEAT") cmd = _commandManager.LastCommand;
+            switch (cmd)
             {
                 case "LINE":
                     AddAcDbEntity("Line", "Line", new AcDbLineCLI(new Vec3CLI { X = 0, Y = 0, Z = 0 }, new Vec3CLI { X = 120, Y = 60, Z = 0 }), _nextOffsetX, 0, 0);
@@ -516,8 +567,152 @@ namespace MyCAD.CSharp
                 case "LODCOLOR": BtnLodColors.IsChecked = !(BtnLodColors.IsChecked == true); break;
                 case "REGEN": OnRegen(this, new RoutedEventArgs()); break;
                 case "CLEAR": OnClear(this, new RoutedEventArgs()); break;
+                case "ZOOM": OnZoomExtents(this, new RoutedEventArgs()); break;
+                case "ZOOMPREV":
+                    if (_viewManager.TryPopHistory(out float pyaw, out float ppitch))
+                    {
+                        ViewCube.SetAngles(pyaw, ppitch);
+                        GsViewportContainer.ActiveViewport.SetCamera(pyaw, ppitch);
+                    }
+                    break;
+                case "VIEW_BACK": ViewCube.SetAngles(90f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Back); break;
+                case "VIEW_LEFT": ViewCube.SetAngles(180f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Left); break;
+                case "VIEW_BOTTOM": ViewCube.SetAngles(-90f, -89f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Bottom); break;
+                case "NAVVCUBE":
+                    _displaySettings.ViewCubeVisible = !_displaySettings.ViewCubeVisible;
+                    ApplyDisplaySettings();
+                    break;
+                case "VIEW":
+                {
+                    var dlg = new NamedViewsWindow(
+                        _viewManager,
+                        () => {
+                            GsViewportContainer.ActiveViewport.GetCamera(out float cy, out float cp);
+                            return (cy, cp, _visualStyleManager.CurrentStyle.ToGsVisualStyle());
+                        },
+                        entry => {
+                            ViewCube.SetAngles(entry.YawDeg, entry.PitchDeg);
+                            GsViewportContainer.ActiveViewport.SetCamera(entry.YawDeg, entry.PitchDeg);
+                            VisualStyleCombo.SelectedIndex = (int)entry.VisualStyle;
+                        }) { Owner = this };
+                    dlg.ShowDialog();
+                    break;
+                }
+                case "LAYER":
+                {
+                    var dlg = new LayerManagerWindow(_layerManager) { Owner = this };
+                    dlg.ShowDialog();
+                    Rebuild3DScene();
+                    break;
+                }
+                case "LAYISO":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel != null)
+                    {
+                        _layerManager.IsolateLayer(sel.Layer);
+                        Rebuild3DScene();
+                        Log($"> Isolated layer: {sel.Layer}");
+                    }
+                    break;
+                }
+                case "LAYON":
+                    _layerManager.AllLayersOn();
+                    Rebuild3DScene();
+                    Log("> All layers turned ON.");
+                    break;
+                case "QSELECT":
+                {
+                    var types = _entities.Select(e => e.Kind).Distinct().OrderBy(x => x);
+                    var layers = _entities.Select(e => e.Layer).Distinct().OrderBy(x => x);
+                    var dlg = new QuickSelectWindow(types, layers) { Owner = this };
+                    if (dlg.ShowDialog() == true)
+                    {
+                        int firstIdx = -1;
+                        _selectionManager.Clear();
+                        for (int i = 0; i < _entities.Count; i++)
+                        {
+                            var ent = _entities[i];
+                            bool typeOk = dlg.SelectedTypeFilter == "All" || ent.Kind == dlg.SelectedTypeFilter;
+                            bool layerOk = dlg.SelectedLayerFilter == "All" || ent.Layer == dlg.SelectedLayerFilter;
+                            if (typeOk && layerOk)
+                            {
+                                _selectionManager.SelectedIndices.Add(i);
+                                if (firstIdx < 0) firstIdx = i;
+                            }
+                        }
+                        if (firstIdx >= 0)
+                        {
+                            GsViewportContainer.ActiveViewport.SetSelectedIndex(firstIdx);
+                            PartListView.SelectedIndex = firstIdx;
+                        }
+                        Log($"> QSELECT matched {_selectionManager.SelectedIndices.Count} object(s).");
+                    }
+                    break;
+                }
+                case "SELECTALL":
+                    _selectionManager.SelectAll(_entities.Count);
+                    if (_entities.Count > 0) GsViewportContainer.ActiveViewport.SetSelectedIndex(0);
+                    Log($"> Selected all ({_selectionManager.SelectedIndices.Count} objects).");
+                    break;
+                case "SELECTPREV":
+                    _selectionManager.RestorePrevious();
+                    if (_selectionManager.SelectedIndices.Count > 0)
+                        GsViewportContainer.ActiveViewport.SetSelectedIndex(_selectionManager.SelectedIndices.First());
+                    Log($"> Restored previous selection ({_selectionManager.SelectedIndices.Count} objects).");
+                    break;
+                case "SELECTINVERT":
+                    _selectionManager.Invert(_entities.Count);
+                    if (_selectionManager.SelectedIndices.Count > 0)
+                        GsViewportContainer.ActiveViewport.SetSelectedIndex(_selectionManager.SelectedIndices.First());
+                    Log($"> Inverted selection ({_selectionManager.SelectedIndices.Count} objects).");
+                    break;
+                case "SELECTSIMILAR":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel != null)
+                    {
+                        _selectionManager.Clear();
+                        for (int i = 0; i < _entities.Count; i++)
+                            if (_entities[i].Kind == sel.Kind) _selectionManager.SelectedIndices.Add(i);
+                        Log($"> SELECTSIMILAR ({sel.Kind}): {_selectionManager.SelectedIndices.Count} object(s).");
+                    }
+                    break;
+                }
+                case "ISOLATEOBJECTS":
+                {
+                    int idx = GsViewportContainer.ActiveViewport.GetSelectedIndex();
+                    if (idx >= 0) _selectionManager.SelectSingle(idx);
+                    _selectionManager.IsolateSelected(_entities.Count);
+                    Rebuild3DScene();
+                    Log("> Isolated selected object(s).");
+                    break;
+                }
+                case "HIDEOBJECTS":
+                {
+                    int idx = GsViewportContainer.ActiveViewport.GetSelectedIndex();
+                    if (idx >= 0) _selectionManager.SelectSingle(idx);
+                    _selectionManager.HideSelected();
+                    Rebuild3DScene();
+                    Log("> Hid selected object(s).");
+                    break;
+                }
+                case "UNISOLATEOBJECTS":
+                    _selectionManager.UnisolateAll();
+                    Rebuild3DScene();
+                    Log("> Unisolated all objects.");
+                    break;
+                case "OPTIONS":
+                {
+                    var dlg = new DisplaySettingsWindow(_displaySettings, _selectionManager, _highlightManager, _ucsManager) { Owner = this };
+                    if (dlg.ShowDialog() == true) ApplyDisplaySettings();
+                    break;
+                }
+                case "CLEANSCREEN":
+                    BtnCleanScreen.IsChecked = !(BtnCleanScreen.IsChecked == true);
+                    break;
                 case "HELP":
-                    Log("> Commands: LINE, PLINE, RECT, POLYGON, CIRCLE, ARC, ELLIPSE, BOX, CYLINDER, SPHERE, CONE, WEDGE, PYRAMID, TORUS, MOVE, COPY, MIRROR, ERASE, LOD, LODCOLOR, REGEN, CLEAR");
+                    Log("> Commands: LINE, PLINE, RECT, POLYGON, CIRCLE, ARC, ELLIPSE, BOX, CYLINDER, SPHERE, CONE, WEDGE, PYRAMID, TORUS, MOVE, COPY, MIRROR, ERASE, LAYER, LAYISO, LAYON, VIEW, QSELECT, SELECTALL, ISOLATEOBJECTS, HIDEOBJECTS, UNISOLATEOBJECTS, OPTIONS, CLEANSCREEN, LOD, LODCOLOR, REGEN, CLEAR");
                     break;
                 default:
                     Log($"> [{cmd}] Dispatched to MasterCAD host.");

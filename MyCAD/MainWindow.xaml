@@ -104,7 +104,7 @@
         </Menu>
 
         <!-- 2. Red 'A' Application Button + Quick Access Toolbar + AutoCAD Ribbon Tabs -->
-        <DockPanel DockPanel.Dock="Top" Background="#181A1F">
+        <DockPanel x:Name="RibbonDock" DockPanel.Dock="Top" Background="#181A1F">
             <Border DockPanel.Dock="Top" Background="#181A1F" Padding="6,4,6,0">
                 <StackPanel Orientation="Horizontal">
                     <Border Background="#D92B2B" CornerRadius="3" Width="28" Height="24" Margin="0,0,8,0">
@@ -179,10 +179,12 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Bottom" Text="LAYERS" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
                                 <StackPanel VerticalAlignment="Center">
-                                    <ComboBox Width="130" SelectedIndex="0" Margin="0,2,0,4">
+                                    <ComboBox x:Name="LayerRibbonCombo" Width="130" SelectedIndex="0" Margin="0,2,0,4" SelectionChanged="OnRibbonLayerChanged">
                                         <ComboBoxItem Content="0" />
                                         <ComboBoxItem Content="3D_SOLIDS" />
                                         <ComboBoxItem Content="CUT_OUTER" />
+                                        <ComboBoxItem Content="DIMENSIONS" />
+                                        <ComboBoxItem Content="ANNOTATIONS" />
                                     </ComboBox>
                                     <Button Style="{StaticResource RibbonBtn}" Content="Layer Properties" Tag="LAYER" Click="OnCommandButton" />
                                 </StackPanel>
@@ -249,16 +251,75 @@
 
                 <TabItem Header="View">
                     <StackPanel Orientation="Horizontal" Background="#1F2228">
-                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Zoom Extents" Click="OnZoomExtents" />
-                        <Button Style="{StaticResource RibbonLargeBtn}" Content="SE Isometric" Click="OnViewIso" />
-                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Top" Click="OnViewTop" />
-                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Front" Click="OnViewFront" />
-                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Right" Click="OnViewRight" />
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="NAVIGATION" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonLargeBtn}" Content="Zoom Extents" Click="OnZoomExtents" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Zoom Prev" Tag="ZOOMPREV" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Named Views" Tag="VIEW" Click="OnCommandButton" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="STANDARD VIEWS" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <UniformGrid Columns="4" Rows="2" Margin="2">
+                                    <Button Style="{StaticResource RibbonBtn}" Content="SE Iso" Click="OnViewIso" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Top" Click="OnViewTop" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Front" Click="OnViewFront" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Right" Click="OnViewRight" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Back" Tag="VIEW_BACK" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Left" Tag="VIEW_LEFT" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Bottom" Tag="VIEW_BOTTOM" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="ViewCube" Tag="NAVVCUBE" Click="OnCommandButton" />
+                                </UniformGrid>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Select">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="SELECTION" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonLargeBtn}" Content="Quick Select" Tag="QSELECT" Click="OnCommandButton" />
+                                    <UniformGrid Columns="2" Rows="2" Margin="2">
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Select All" Tag="SELECTALL" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Previous" Tag="SELECTPREV" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Invert" Tag="SELECTINVERT" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Similar" Tag="SELECTSIMILAR" Click="OnCommandButton" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="ISOLATION" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Isolate" Tag="ISOLATEOBJECTS" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Hide" Tag="HIDEOBJECTS" Click="OnCommandButton" />
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Unisolate" Tag="UNISOLATEOBJECTS" Click="OnCommandButton" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Layer">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Layer Manager" Tag="LAYER" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="Isolate Layer" Tag="LAYISO" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="All Layers On" Tag="LAYON" Click="OnCommandButton" />
                     </StackPanel>
                 </TabItem>
 
                 <TabItem Header="Manage">
                     <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Button Style="{StaticResource RibbonBtn}" Content="Display Settings" Tag="OPTIONS" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="Clean Screen" Tag="CLEANSCREEN" Click="OnCommandButton" />
                         <Button Style="{StaticResource RibbonBtn}" Content="LASER_UNFOLD" Tag="LASER_UNFOLD" Click="OnCommandButton" />
                         <Button Style="{StaticResource RibbonBtn}" Content="FRAME_GEN" Tag="FRAME_GEN" Click="OnCommandButton" />
                         <Button Style="{StaticResource RibbonBtn}" Content="HOLE_GEN" Tag="HOLE_GEN" Click="OnCommandButton" />
@@ -273,18 +334,23 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,2">
                     <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggle}" Content="GRID F7" IsChecked="True" />
+                    <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggle}" Content="SNAP F9" />
                     <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggle}" Content="ORTHO F8" />
-                    <ToggleButton x:Name="BtnOsnap" Style="{StaticResource StatusToggle}" Content="OSNAP F3" IsChecked="True" />
                     <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggle}" Content="POLAR F10" />
+                    <ToggleButton x:Name="BtnOsnap" Style="{StaticResource StatusToggle}" Content="OSNAP F3" IsChecked="True" />
+                    <ToggleButton x:Name="BtnOsnap3D" Style="{StaticResource StatusToggle}" Content="3DOSNAP F4" IsChecked="True" />
+                    <ToggleButton x:Name="BtnDucs" Style="{StaticResource StatusToggle}" Content="DUCS F6" IsChecked="True" />
+                    <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggle}" Content="DYN F12" IsChecked="True" />
                     <ToggleButton x:Name="BtnLod" Style="{StaticResource StatusToggle}" Content="AUTO LOD" IsChecked="True" Checked="OnLodChanged" Unchecked="OnLodChanged" />
                     <ToggleButton x:Name="BtnLodColors" Style="{StaticResource StatusToggle}" Content="LOD COLOR" IsChecked="False" Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
+                    <ToggleButton x:Name="BtnCleanScreen" Style="{StaticResource StatusToggle}" Content="CLEAN" Checked="OnCleanScreenChanged" Unchecked="OnCleanScreenChanged" />
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Text="Ready" Foreground="#A8B3C2" VerticalAlignment="Center" Margin="10,0" FontSize="11" />
             </DockPanel>
         </Border>
 
         <!-- 4. Bottom Command Prompt (Green Terminal Text matching Python ConsoleWidget) -->
-        <Border DockPanel.Dock="Bottom" Background="#111317" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="115">
+        <Border x:Name="CommandDock" DockPanel.Dock="Bottom" Background="#111317" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="115">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#1D2026" Height="22" Padding="8,2">
                     <TextBlock Text="Command Prompt" Foreground="#B0BAC9" FontSize="11" FontWeight="SemiBold" />
@@ -303,7 +369,7 @@
         </Border>
 
         <!-- 5. Left Feature Tree (Model Hierarchy matching Python FeatureTreeWidget) -->
-        <Border DockPanel.Dock="Left" Width="230" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,0,1,0">
+        <Border x:Name="FeatureTreeDock" DockPanel.Dock="Left" Width="230" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,0,1,0">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
                     <TextBlock Text="Feature Tree" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
@@ -324,7 +390,7 @@
         </Border>
 
         <!-- 6. Right Properties Palette (matching Python PropertiesPaletteSet) -->
-        <Border DockPanel.Dock="Right" Width="245" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="1,0,0,0">
+        <Border x:Name="PropertiesDock" DockPanel.Dock="Right" Width="245" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="1,0,0,0">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
                     <TextBlock Text="Properties" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
@@ -387,6 +453,23 @@
             <TabControl x:Name="WorkspaceTabs" TabStripPlacement="Bottom" Background="#16181D" BorderBrush="#2E3440" SelectionChanged="OnWorkspaceTabChanged">
                 <TabItem x:Name="ModelTab" Header="■ Model">
                     <Grid>
+                        <Grid.ContextMenu>
+                            <ContextMenu Background="#1F2228" Foreground="#E6EAF0" BorderBrush="#3A404D">
+                                <MenuItem Header="Repeat Last Command" Tag="REPEAT" Click="OnCommandButton" />
+                                <Separator />
+                                <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
+                                <MenuItem Header="Named Views..." Tag="VIEW" Click="OnCommandButton" />
+                                <Separator />
+                                <MenuItem Header="Quick Select..." Tag="QSELECT" Click="OnCommandButton" />
+                                <MenuItem Header="Select All" Tag="SELECTALL" Click="OnCommandButton" />
+                                <MenuItem Header="Isolate Selected" Tag="ISOLATEOBJECTS" Click="OnCommandButton" />
+                                <MenuItem Header="Hide Selected" Tag="HIDEOBJECTS" Click="OnCommandButton" />
+                                <MenuItem Header="Unisolate All" Tag="UNISOLATEOBJECTS" Click="OnCommandButton" />
+                                <Separator />
+                                <MenuItem Header="Erase Selected" Click="OnUndo" />
+                                <MenuItem Header="Display Settings..." Tag="OPTIONS" Click="OnCommandButton" />
+                            </ContextMenu>
+                        </Grid.ContextMenu>
                         <local:ViewportContainerControl x:Name="GsViewportContainer" Margin="0" />
 
                         <!-- Top-Left In-Canvas Viewport Controls: [ - ] [ SE Isometric ] [ Shaded with Edges ] -->

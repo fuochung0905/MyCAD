@@ -1,0 +1,161 @@
+// -*- coding: utf-8 -*-
+#pragma once
+
+#include "cad_types.h"
+
+extern "C" {
+
+CAD_API const char* cad_core_get_version();
+
+CAD_API int32_t cad_core_generate_box(
+    float dx, float dy, float dz,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+);
+
+CAD_API int32_t cad_core_generate_cylinder(
+    float radius, float height, int32_t segments,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+);
+
+CAD_API int32_t cad_core_generate_sphere(
+    float radius, int32_t rings, int32_t sectors,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+);
+
+CAD_API void cad_core_calculate_normals(
+    const Vec3* vertices, int32_t vertex_count,
+    const TriIndices* triangles, int32_t triangle_count,
+    Vec3* out_normals
+);
+
+CAD_API void cad_core_compute_aabb(
+    const Vec3* vertices, int32_t vertex_count,
+    const Vec3* position,
+    AABB* out_aabb
+);
+
+CAD_API int32_t cad_core_raycast_mesh(
+    const Ray3D* ray,
+    const Vec3* obj_pos,
+    const Vec3* vertices, int32_t vertex_count,
+    const TriIndices* triangles, int32_t triangle_count,
+    const AABB* cached_aabb,
+    HitResult* out_result
+);
+
+CAD_API void cad_core_accumulate_extents(
+    const AABB* aabbs, int32_t count,
+    AABB* out_scene_extents
+);
+
+CAD_API int32_t cad_core_test_window_selection(
+    const float* screen_pts_xy, int32_t point_count,
+    float rect_left, float rect_top, float rect_right, float rect_bottom
+);
+
+CAD_API int32_t cad_core_test_crossing_selection(
+    const float* screen_pts_xy, int32_t point_count,
+    const EdgeIndices* edges, int32_t edge_count,
+    float rect_left, float rect_top, float rect_right, float rect_bottom
+);
+
+CAD_API int32_t cad_core_cluster_mesh(
+    const Vec3* in_vertices, int32_t in_vert_count,
+    const TriIndices* in_triangles, int32_t in_tri_count,
+    float grid_size,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count
+);
+
+CAD_API void cad_core_batch_translate(
+    Vec3* vertices, int32_t vertex_count,
+    float dx, float dy, float dz
+);
+
+CAD_API void cad_core_batch_rotate(
+    Vec3* vertices, int32_t vertex_count,
+    const Vec3* pivot, const Vec3* axis, float angle_rad
+);
+
+CAD_API void cad_core_batch_scale(
+    Vec3* vertices, int32_t vertex_count,
+    const Vec3* pivot, float sx, float sy, float sz
+);
+
+CAD_API void cad_core_free_buffer(void* ptr);
+
+// --- LibreCAD Geometry Math & Snap C-API Ports ---
+
+CAD_API int32_t cad_math_intersect_line_line(
+    const Vec3* p1, const Vec3* p2,
+    const Vec3* p3, const Vec3* p4,
+    int32_t segment_only,
+    Vec3* out_intersection,
+    float tolerance
+);
+
+CAD_API int32_t cad_math_intersect_line_circle(
+    const Vec3* p1, const Vec3* p2,
+    const Vec3* center, float radius,
+    int32_t segment_only,
+    Vec3* out_pt1, Vec3* out_pt2,
+    float tolerance
+);
+
+CAD_API int32_t cad_math_intersect_circle_circle(
+    const Vec3* c1, float r1,
+    const Vec3* c2, float r2,
+    Vec3* out_pt1, Vec3* out_pt2,
+    float tolerance
+);
+
+CAD_API void cad_math_nearest_point_on_line(
+    const Vec3* pt, const Vec3* l1, const Vec3* l2,
+    int32_t clamp_to_segment,
+    Vec3* out_proj, float* out_dist_sq
+);
+
+CAD_API int32_t cad_math_calculate_fillet(
+    const Vec3* l1_p1, const Vec3* l1_p2,
+    const Vec3* l2_p1, const Vec3* l2_p2,
+    float radius,
+    FilletResult* out_result
+);
+
+CAD_API int32_t cad_math_calculate_chamfer(
+    const Vec3* l1_p1, const Vec3* l1_p2,
+    const Vec3* l2_p1, const Vec3* l2_p2,
+    float dist1, float dist2,
+    ChamferResult* out_result
+);
+
+CAD_API double cad_math_eval_expression(
+    const char* expression,
+    int32_t* out_ok
+);
+
+CAD_API int32_t cad_snap_find_best_snap(
+    const Vec3* cursor_world,
+    float aperture_world_dist,
+    uint32_t active_snap_mask,
+    const LineSegment3D* lines, int32_t line_count,
+    const CircleData3D* circles, int32_t circle_count,
+    const Vec3* ref_point,
+    CadSnapResult* out_result
+);
+
+} // extern "C"

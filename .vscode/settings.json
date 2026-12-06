@@ -1,0 +1,27 @@
+{
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/core",
+        "${workspaceFolder}/core/domain",
+        "${workspaceFolder}/commands",
+        "${workspaceFolder}/ui"
+    ],
+    "python.autoComplete.extraPaths": [
+        "${workspaceFolder}",
+        "${workspaceFolder}/core",
+        "${workspaceFolder}/core/domain"
+    ],
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/cpp_core/include",
+        "${workspaceFolder}/cpp_core/include/entities",
+        "${workspaceFolder}/cpp_core/src",
+        "/usr/include",
+        "/usr/local/include"
+    ],
+    "C_Cpp.default.cppStandard": "c++17",
+    "files.associations": {
+        "*.h": "cpp",
+        "*.cpp": "cpp"
+    },
+    "cmake.sourceDirectory": "/mnt/d/Admin/Projects/CAD/MyCAD/cpp_core"
+}

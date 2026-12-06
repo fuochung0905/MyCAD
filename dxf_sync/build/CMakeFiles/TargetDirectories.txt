@@ -1,0 +1,4 @@
+D:/Admin/Projects/CAD/MyCAD/dxf_sync/build/CMakeFiles/dxf_sync_core.dir
+D:/Admin/Projects/CAD/MyCAD/dxf_sync/build/CMakeFiles/test_dxf_sync.dir
+D:/Admin/Projects/CAD/MyCAD/dxf_sync/build/CMakeFiles/ALL_BUILD.dir
+D:/Admin/Projects/CAD/MyCAD/dxf_sync/build/CMakeFiles/ZERO_CHECK.dir

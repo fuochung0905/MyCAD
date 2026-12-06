@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using MyCAD.NativeCLI;
+
+namespace MyCAD.CSharp
+{
+    public sealed class SceneEntityItem
+    {
+        public long Handle { get; init; }
+        public string Name { get; init; } = string.Empty;
+        public string DisplayName => $"✓  {Name}";
+        public string Kind { get; init; } = string.Empty;
+        public string Layer { get; init; } = "3D_SOLIDS";
+        public AcDbEntityCLI? AcDbEntity { get; init; }
+        public CadMeshCLI? Mesh { get; init; }
+        public float OffsetX { get; set; }
+        public float OffsetY { get; set; }
+        public float OffsetZ { get; set; }
+        public float[] EdgePoints { get; set; } = Array.Empty<float>();
+        public int EdgeCount => EdgePoints.Length / 6;
+        public int TriangleCount => (Mesh?.Triangles.Length ?? 0) / 3;
+    }
+
+    public partial class MainWindow : Window
+    {
+        private readonly AcDbDatabaseCLI _db = new();
+        private readonly List<SceneEntityItem> _entities = new();
+        private readonly DispatcherTimer _hudSyncTimer;
+        private int _seq = 1;
+        private int _lastSelectedIdx = -1;
+        private float _nextOffsetX;
+        private int _hudViewIdx;
+        private static readonly (string Name, GsViewPreset Preset, float Yaw, float Pitch)[] _viewCycle =
+        {
+            ("SE Isometric", GsViewPreset.Isometric, 45f, 35.264f),
+            ("Top",          GsViewPreset.Top,      -90f, 89f),
+            ("Front",        GsViewPreset.Front,    -90f, 0f),
+            ("Right",        GsViewPreset.Right,      0f, 0f),
+        };
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            ViewCube.PresetSelected += preset => GsViewportContainer.ActiveViewport.SetViewPreset(preset);
+            ViewCube.CameraOrbited += (yaw, pitch) => GsViewportContainer.ActiveViewport.SetCamera(yaw, pitch);
+
+            _hudSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _hudSyncTimer.Tick += (_, _) =>
+            {
+                if (IsActive && ModelTab.IsSelected)
+                {
+                    var vp = GsViewportContainer.ActiveViewport;
+                    vp.GetCamera(out float y, out float p);
+                    ViewCube.SetAngles(y, p);
+                    vp.GetLodStats(out int l0, out int l1, out int l2, out int l3);
+                    PropLod.Text = $"LOD Stats: L0:{l0}  L1:{l1}  L2:{l2}  L3:{l3}";
+
+                    int selIdx = vp.GetSelectedIndex();
+                    if (selIdx != _lastSelectedIdx)
+                    {
+                        _lastSelectedIdx = selIdx;
+                        if (selIdx >= 0 && selIdx < _entities.Count)
+                        {
+                            PartListView.SelectedIndex = selIdx;
+                            UpdateProperties(_entities[selIdx]);
+                        }
+                        else
+                        {
+                            PartListView.SelectedIndex = -1;
+                            UpdateProperties(null);
+                        }
+                    }
+
+                    vp.GetCursorInfo(out int sx, out int sy, out float wx, out float wy, out float wz,
+                                     out int snapType, out float snx, out float sny, out float snz);
+                    bool inside = sx > 0 && sy > 0 && sx < GsViewportContainer.ActualWidth && sy < GsViewportContainer.ActualHeight;
+                    CursorHudPopup.IsOpen = inside && WindowState != WindowState.Minimized;
+                    if (CursorHudPopup.IsOpen)
+                    {
+                        CursorHudPopup.HorizontalOffset = sx + 16;
+                        CursorHudPopup.VerticalOffset = sy + 16;
+                        CoordXText.Text = $"X: {wx:F2}";
+                        CoordYText.Text = $"Y: {wy:F2}";
+                        CoordZText.Text = $"Z: {wz:F2}";
+                        if (snapType != 0 && BtnOsnap.IsChecked == true)
+                        {
+                            SnapBadge.Visibility = Visibility.Visible;
+                            string label = snapType == 1 ? "Endpoint" : "Midpoint";
+                            SnapBadgeText.Text = $"{label} ({snx:F1}, {sny:F1}, {snz:F1})";
+                        }
+                        else
+                        {
+                            SnapBadge.Visibility = Visibility.Collapsed;
+                        }
+                    }
+                }
+                else
+                {
+                    CursorHudPopup.IsOpen = false;
+                }
+            };
+
+            Loaded += (_, _) =>
+            {
+                Log($"> MyCAD Studio initialized. Core Engine: {CadCoreCLI.GetVersion()}");
+                Log("> Click objects in 3D to select, Shift+Drag for Selection Box, or use Ribbon/Command Prompt.");
+                AddSampleBox();
+                UpdateHudPopups();
+                _hudSyncTimer.Start();
+            };
+
+            LocationChanged += (_, _) => UpdateHudPopups();
+            SizeChanged += (_, _) => UpdateHudPopups();
+            StateChanged += (_, _) => UpdateHudPopups();
+            GsViewportContainer.SizeChanged += (_, _) => UpdateHudPopups();
+        }
+
+        private void UpdateHudPopups()
+        {
+            if (!IsLoaded) return;
+            bool show = ModelTab.IsSelected && WindowState != WindowState.Minimized && GsViewportContainer.ActualWidth > 220;
+            ViewCubePopup.IsOpen = show;
+            HudControlsPopup.IsOpen = show;
+            if (show)
+            {
+                HudControlsPopup.HorizontalOffset = 14;
+                HudControlsPopup.VerticalOffset = 12;
+                ViewCubePopup.HorizontalOffset = Math.Max(0, GsViewportContainer.ActualWidth - ViewCube.Width - 14);
+                ViewCubePopup.VerticalOffset = 12;
+            }
+        }
+
+        private void OnWorkspaceTabChanged(object sender, SelectionChangedEventArgs e) => UpdateHudPopups();
+
+        private void Log(string message)
+        {
+            ConsoleOutput.AppendText(message + Environment.NewLine);
+            ConsoleOutput.ScrollToEnd();
+        }
+
+        private static float[] MeshToEdgePoints(CadMeshCLI mesh, float ox = 0, float oy = 0, float oz = 0)
+        {
+            int edgeCount = mesh.Edges.Length / 2;
+            var pts = new float[edgeCount * 6];
+            for (int i = 0; i < edgeCount; i++)
+            {
+                int v0 = mesh.Edges[i * 2];
+                int v1 = mesh.Edges[i * 2 + 1];
+                pts[i * 6 + 0] = mesh.Vertices[v0 * 3 + 0] + ox;
+                pts[i * 6 + 1] = mesh.Vertices[v0 * 3 + 1] + oy;
+                pts[i * 6 + 2] = mesh.Vertices[v0 * 3 + 2] + oz;
+                pts[i * 6 + 3] = mesh.Vertices[v1 * 3 + 0] + ox;
+                pts[i * 6 + 4] = mesh.Vertices[v1 * 3 + 1] + oy;
+                pts[i * 6 + 5] = mesh.Vertices[v1 * 3 + 2] + oz;
+            }
+            return pts;
+        }
+
+        private void AddAcDbEntity(string baseName, string kind, AcDbEntityCLI ent, float ox = 0, float oy = 0, float oz = 0, float[]? customEdges = null)
+        {
+            long handle = _db.AddEntity(ent);
+            var mesh = ent.ToMesh();
+            var edges = customEdges ?? MeshToEdgePoints(mesh, ox, oy, oz);
+            var item = new SceneEntityItem
+            {
+                Handle = handle,
+                Name = $"{baseName}_{_seq++}",
+                Kind = kind,
+                Layer = ent.Layer ?? "3D_SOLIDS",
+                AcDbEntity = ent,
+                Mesh = mesh,
+                OffsetX = ox,
+                OffsetY = oy,
+                OffsetZ = oz,
+                EdgePoints = edges
+            };
+            _entities.Add(item);
+            GsViewportContainer.AddMeshToScene(mesh, ox, oy, oz);
+            RefreshViews(item);
+            Log($"> Created {item.Name} [Handle 0x{handle:X}] ({item.TriangleCount:N0} tris, {item.EdgeCount:N0} edges)");
+        }
+
+        private void Rebuild3DScene()
+        {
+            GsViewportContainer.ClearScene();
+            foreach (var ent in _entities)
+            {
+                if (ent.Mesh != null)
+                    GsViewportContainer.AddMeshToScene(ent.Mesh, ent.OffsetX, ent.OffsetY, ent.OffsetZ);
+            }
+        }
+
+        private void RefreshViews(SceneEntityItem? selected = null)
+        {
+            var allEdges = _entities.SelectMany(e => e.EdgePoints).ToArray();
+            LayoutPreviewControl.SetEdges(allEdges);
+
+            HierarchyHeader.Text = $"Model Hierarchy ({_entities.Count} parts)";
+            PartListView.ItemsSource = null;
+            PartListView.ItemsSource = _entities;
+
+            var active = selected ?? _entities.LastOrDefault();
+            UpdateProperties(active);
+            StatusText.Text = $"{CadCoreCLI.GetVersion()} | Parts: {_entities.Count} | Edges: {allEdges.Length / 6:N0} | Bitmap: {LayoutPreviewControl.LastRenderMilliseconds:F2} ms";
+        }
+
+        private void UpdateProperties(SceneEntityItem? item)
+        {
+            if (item == null)
+            {
+                PropSelectionTitle.Text = "No selection";
+                PropName.Text = "Name: (none)";
+                PropKind.Text = "Type: -";
+                PropLayer.Text = "3D_SOLIDS";
+                PropTris.Text = "Triangles: 0";
+                PropEdges.Text = "Edges: 0";
+            }
+            else
+            {
+                PropSelectionTitle.Text = $"{item.Name} (0x{item.Handle:X})";
+                PropName.Text = $"Name: {item.Name}";
+                PropKind.Text = $"Type: {item.Kind}";
+                PropLayer.Text = item.Layer;
+                PropTris.Text = $"Triangles: {item.TriangleCount:N0}";
+                PropEdges.Text = $"Edges: {item.EdgeCount:N0}";
+            }
+            PropRender.Text = $"Bitmap Preview: {LayoutPreviewControl.LastRenderMilliseconds:F2} ms";
+        }
+
+        private void AddSampleBox()
+        {
+            var solid = AcDb3dSolidCLI.CreateBox(80, 50, 40);
+            solid.Layer = "3D_SOLIDS";
+            AddAcDbEntity("Base_Box", "Box", solid, _nextOffsetX, 0, 0);
+            _nextOffsetX += 110;
+        }
+
+        private void OnAddBox(object sender, RoutedEventArgs e) => AddSampleBox();
+
+        private void OnAddCylinder(object sender, RoutedEventArgs e)
+        {
+            var solid = AcDb3dSolidCLI.CreateCylinder(30, 80, 48);
+            solid.Layer = "3D_SOLIDS";
+            AddAcDbEntity("Top_Cylinder", "Cylinder", solid, _nextOffsetX, 0, 0);
+            _nextOffsetX += 100;
+        }
+
+        private void OnAddSphere(object sender, RoutedEventArgs e)
+        {
+            var solid = AcDb3dSolidCLI.CreateSphere(40, 24, 36);
+            solid.Layer = "3D_SOLIDS";
+            AddAcDbEntity("Sphere", "Sphere", solid, _nextOffsetX, 0, 0);
+            _nextOffsetX += 110;
+        }
+
+        private void OnStress100k(object sender, RoutedEventArgs e)
+        {
+            var solid = AcDb3dSolidCLI.CreateSphere(10, 16, 24);
+            var single = MeshToEdgePoints(solid.ToMesh());
+            int copies = 100_000 / (single.Length / 6) + 1;
+            var all = new List<float>(copies * single.Length);
+            for (int c = 0; c < copies; c++)
+            {
+                float ox = (c % 20) * 25.0f;
+                float oy = (c / 20) * 25.0f;
+                for (int i = 0; i < single.Length; i += 3)
+                {
+                    all.Add(single[i] + ox);
+                    all.Add(single[i + 1] + oy);
+                    all.Add(single[i + 2]);
+                }
+            }
+            AddAcDbEntity("StressAssembly", "3DSolid", solid, 0, 0, 0, all.ToArray());
+        }
+
+        private void OnUndo(object sender, RoutedEventArgs e)
+        {
+            if (_entities.Count == 0) return;
+            int idx = GsViewportContainer.ActiveViewport.GetSelectedIndex();
+            if (idx < 0 || idx >= _entities.Count) idx = _entities.Count - 1;
+            var removed = _entities[idx];
+            _db.EraseEntity(removed.Handle);
+            _entities.RemoveAt(idx);
+            Rebuild3DScene();
+            RefreshViews(_entities.LastOrDefault());
+            Log($"> Erased {removed.Name}");
+        }
+
+        private void OnRegen(object sender, RoutedEventArgs e)
+        {
+            LayoutPreviewControl.RegenerateBitmap();
+            UpdateProperties(_entities.LastOrDefault());
+            Log($"> REGEN 2D Bitmap Preview in {LayoutPreviewControl.LastRenderMilliseconds:F2} ms.");
+        }
+
+        private void OnClear(object sender, RoutedEventArgs e)
+        {
+            _db.Clear();
+            _entities.Clear();
+            _nextOffsetX = 0;
+            _lastSelectedIdx = -1;
+            GsViewportContainer.ClearScene();
+            RefreshViews(null);
+            Log("> Scene cleared.");
+        }
+
+        private void OnExitApp(object sender, RoutedEventArgs e) => Close();
+        private void OnNewDrawingTab(object sender, RoutedEventArgs e) => Log("> New drawing tab requested.");
+
+        private void OnVportsChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || VportsCombo == null) return;
+            var mode = (ViewportLayoutMode)VportsCombo.SelectedIndex;
+            GsViewportContainer.SetLayout(mode);
+            Log($"> VPORTS: {mode}");
+        }
+
+        private void OnVisualStyleChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || VisualStyleCombo == null) return;
+            var style = (GsVisualStyle)VisualStyleCombo.SelectedIndex;
+            GsViewportContainer.SetVisualStyle(style);
+            if (HudStyleBtn != null && VisualStyleCombo.SelectedItem is ComboBoxItem cbi)
+                HudStyleBtn.Content = $"[ {cbi.Content} ]";
+            Log($"> Visual Style: {style}");
+        }
+
+        private void OnLodChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = (sender == RibbonLodBtn) ? (RibbonLodBtn.IsChecked == true) : (BtnLod.IsChecked == true);
+            if (BtnLod.IsChecked != enabled) BtnLod.IsChecked = enabled;
+            if (RibbonLodBtn.IsChecked != enabled) RibbonLodBtn.IsChecked = enabled;
+            GsViewportContainer.SetAutoLod(enabled);
+            Log($"> Auto LOD: {(enabled ? "ON (4-Tier C++)" : "OFF")}");
+        }
+
+        private void OnLodColorChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = (sender == RibbonLodColorBtn) ? (RibbonLodColorBtn.IsChecked == true) : (BtnLodColors.IsChecked == true);
+            if (BtnLodColors.IsChecked != enabled) BtnLodColors.IsChecked = enabled;
+            if (RibbonLodColorBtn.IsChecked != enabled) RibbonLodColorBtn.IsChecked = enabled;
+            GsViewportContainer.SetLodDebugColors(enabled);
+            Log($"> LOD Debug Colors: {(enabled ? "ON (0=Cyan, 1=Green, 2=Yellow, 3=Red)" : "OFF")}");
+        }
+
+        private void OnHudCycleVports(object sender, RoutedEventArgs e) =>
+            VportsCombo.SelectedIndex = (VportsCombo.SelectedIndex + 1) % VportsCombo.Items.Count;
+
+        private void OnHudCycleView(object sender, RoutedEventArgs e)
+        {
+            _hudViewIdx = (_hudViewIdx + 1) % _viewCycle.Length;
+            var (name, preset, yaw, pitch) = _viewCycle[_hudViewIdx];
+            HudViewBtn.Content = $"[ {name} ]";
+            ViewCube.SetAngles(yaw, pitch);
+            GsViewportContainer.ActiveViewport.SetViewPreset(preset);
+        }
+
+        private void OnHudCycleStyle(object sender, RoutedEventArgs e) =>
+            VisualStyleCombo.SelectedIndex = (VisualStyleCombo.SelectedIndex + 1) % VisualStyleCombo.Items.Count;
+
+        private void OnViewIso(object sender, RoutedEventArgs e) { ViewCube.SetAngles(45f, 35.264f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Isometric); }
+        private void OnViewTop(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 89f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Top); }
+        private void OnViewFront(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Front); }
+        private void OnViewRight(object sender, RoutedEventArgs e) { ViewCube.SetAngles(0f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Right); }
+        private void OnZoomExtents(object sender, RoutedEventArgs e) => GsViewportContainer.ActiveViewport.ZoomExtents();
+
+        private void OnCommandButton(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string cmd)
+                ExecuteCommand(cmd);
+        }
+
+        private void OnPartListSelected(object sender, SelectionChangedEventArgs e)
+        {
+            if (PartListView.SelectedIndex >= 0 && PartListView.SelectedIndex < _entities.Count)
+            {
+                _lastSelectedIdx = PartListView.SelectedIndex;
+                GsViewportContainer.ActiveViewport.SetSelectedIndex(_lastSelectedIdx);
+                UpdateProperties(_entities[_lastSelectedIdx]);
+            }
+        }
+
+        private void OnCommandInputKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            string cmd = CommandInput.Text.Trim();
+            CommandInput.Clear();
+            if (!string.IsNullOrEmpty(cmd))
+            {
+                Log($"Command: {cmd}");
+                ExecuteCommand(cmd);
+            }
+        }
+
+        private SceneEntityItem? GetSelectedOrLast()
+        {
+            int idx = GsViewportContainer.ActiveViewport.GetSelectedIndex();
+            if (idx >= 0 && idx < _entities.Count) return _entities[idx];
+            return _entities.LastOrDefault();
+        }
+
+        private void ExecuteCommand(string cmd)
+        {
+            switch (cmd.ToUpperInvariant())
+            {
+                case "LINE":
+                    AddAcDbEntity("Line", "Line", new AcDbLineCLI(new Vec3CLI { X = 0, Y = 0, Z = 0 }, new Vec3CLI { X = 120, Y = 60, Z = 0 }), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 140;
+                    break;
+                case "PLINE":
+                case "POLYLINE":
+                    var pl = new AcDbPolylineCLI(closed: true);
+                    pl.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 0 });
+                    pl.Vertices.Add(new PolylineVertexCLI { X = 80, Y = 0 });
+                    pl.Vertices.Add(new PolylineVertexCLI { X = 80, Y = 50 });
+                    pl.Vertices.Add(new PolylineVertexCLI { X = 20, Y = 70 });
+                    AddAcDbEntity("Polyline", "Polyline", pl, _nextOffsetX, 0, 0);
+                    _nextOffsetX += 110;
+                    break;
+                case "RECT":
+                case "RECTANGLE":
+                    var rect = new AcDbPolylineCLI(closed: true);
+                    rect.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 0 });
+                    rect.Vertices.Add(new PolylineVertexCLI { X = 90, Y = 0 });
+                    rect.Vertices.Add(new PolylineVertexCLI { X = 90, Y = 60 });
+                    rect.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 60 });
+                    AddAcDbEntity("Rectangle", "Polyline", rect, _nextOffsetX, 0, 0);
+                    _nextOffsetX += 110;
+                    break;
+                case "POLYGON":
+                    var poly = new AcDbPolylineCLI(closed: true);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a = 2.0 * Math.PI * i / 6.0;
+                        poly.Vertices.Add(new PolylineVertexCLI { X = 40 * Math.Cos(a), Y = 40 * Math.Sin(a) });
+                    }
+                    AddAcDbEntity("Polygon", "Polyline", poly, _nextOffsetX, 0, 0);
+                    _nextOffsetX += 100;
+                    break;
+                case "CIRCLE":
+                    AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(new Vec3CLI(), 35), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 90;
+                    break;
+                case "ARC":
+                    AddAcDbEntity("Arc", "Arc", new AcDbArcCLI(new Vec3CLI(), 40, 0, Math.PI * 1.25), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 90;
+                    break;
+                case "ELLIPSE":
+                    AddAcDbEntity("Ellipse", "Ellipse", new AcDbEllipseCLI(new Vec3CLI(), 50, 25), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 110;
+                    break;
+                case "BOX": AddSampleBox(); break;
+                case "CYL":
+                case "CYLINDER": OnAddCylinder(this, new RoutedEventArgs()); break;
+                case "SPH":
+                case "SPHERE": OnAddSphere(this, new RoutedEventArgs()); break;
+                case "CONE":
+                    AddAcDbEntity("Cone", "Cone", AcDb3dSolidCLI.CreateCone(35, 80, 32), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 100;
+                    break;
+                case "WEDGE":
+                    AddAcDbEntity("Wedge", "Wedge", AcDb3dSolidCLI.CreateWedge(80, 50, 45), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 100;
+                    break;
+                case "PYRAMID":
+                    AddAcDbEntity("Pyramid", "Pyramid", AcDb3dSolidCLI.CreatePyramid(60, 75), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 90;
+                    break;
+                case "TORUS":
+                    AddAcDbEntity("Torus", "Torus", AcDb3dSolidCLI.CreateTorus(35, 12, 32, 16), _nextOffsetX, 0, 0);
+                    _nextOffsetX += 110;
+                    break;
+                case "MOVE":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel != null)
+                    {
+                        sel.OffsetY += 40;
+                        if (sel.Mesh != null) sel.EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX, sel.OffsetY, sel.OffsetZ);
+                        Rebuild3DScene();
+                        RefreshViews(sel);
+                        Log($"> Moved {sel.Name} by (0, +40, 0)");
+                    }
+                    break;
+                }
+                case "COPY":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel?.AcDbEntity != null)
+                    {
+                        AddAcDbEntity(sel.Kind + "_Copy", sel.Kind, sel.AcDbEntity, sel.OffsetX, sel.OffsetY + 70, sel.OffsetZ);
+                    }
+                    break;
+                }
+                case "MIRROR":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel?.AcDbEntity != null)
+                    {
+                        AddAcDbEntity(sel.Kind + "_Mirror", sel.Kind, sel.AcDbEntity, sel.OffsetX, -sel.OffsetY - 60, sel.OffsetZ);
+                    }
+                    break;
+                }
+                case "STRESS": OnStress100k(this, new RoutedEventArgs()); break;
+                case "UNDO":
+                case "ERASE": OnUndo(this, new RoutedEventArgs()); break;
+                case "LOD": BtnLod.IsChecked = !(BtnLod.IsChecked == true); break;
+                case "LODCOLOR": BtnLodColors.IsChecked = !(BtnLodColors.IsChecked == true); break;
+                case "REGEN": OnRegen(this, new RoutedEventArgs()); break;
+                case "CLEAR": OnClear(this, new RoutedEventArgs()); break;
+                case "HELP":
+                    Log("> Commands: LINE, PLINE, RECT, POLYGON, CIRCLE, ARC, ELLIPSE, BOX, CYLINDER, SPHERE, CONE, WEDGE, PYRAMID, TORUS, MOVE, COPY, MIRROR, ERASE, LOD, LODCOLOR, REGEN, CLEAR");
+                    break;
+                default:
+                    Log($"> [{cmd}] Dispatched to MasterCAD host.");
+                    break;
+            }
+        }
+    }
+}

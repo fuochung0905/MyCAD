@@ -1,0 +1,38 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build C++ Core (Linux)",
+            "type": "shell",
+            "command": "./cpp_core/build_linux.sh",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "echo": true,
+                "reveal": "always",
+                "focus": false,
+                "panel": "shared"
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Build C++ Core (Windows MSVC)",
+            "type": "shell",
+            "command": "cmd.exe /c cpp_core\\build_entities.bat",
+            "group": "build",
+            "problemMatcher": ["$msCompile"]
+        },
+        {
+            "label": "Verify C++ Build (Python)",
+            "type": "shell",
+            "command": "python3 cpp_core/verify_cpp_build.py",
+            "group": "test",
+            "presentation": {
+                "echo": true,
+                "reveal": "always"
+            }
+        }
+    ]
+}

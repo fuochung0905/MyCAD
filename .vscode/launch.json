@@ -1,0 +1,65 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "CAD: Run MyCAD (Python UI/Controller)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/core:${workspaceFolder}/core/domain",
+                "LD_LIBRARY_PATH": "${workspaceFolder}/cpp_core/bin:${workspaceFolder}/core",
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+                "MESA_LOADER_DRIVER_OVERRIDE": "llvmpipe"
+            },
+            "justMyCode": true
+        },
+        {
+            "name": "CAD: Debug MyCAD (All Exceptions / Deep Dive)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/core:${workspaceFolder}/core/domain",
+                "LD_LIBRARY_PATH": "${workspaceFolder}/cpp_core/bin:${workspaceFolder}/core",
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+                "MESA_LOADER_DRIVER_OVERRIDE": "llvmpipe"
+            },
+            "justMyCode": false
+        },
+        {
+            "name": "CAD: Run Pytest Test Suite",
+            "type": "python",
+            "request": "launch",
+            "module": "pytest",
+            "args": [
+                "tests",
+                "-v"
+            ],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/core:${workspaceFolder}/core/domain"
+            }
+        },
+        {
+            "name": "C++: Attach GDB to MyCAD Process (Linux)",
+            "type": "cppdbg",
+            "request": "attach",
+            "program": "/usr/bin/python3",
+            "processId": "${command:pickProcess}",
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        }
+    ]
+}

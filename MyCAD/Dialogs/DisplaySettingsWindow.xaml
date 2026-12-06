@@ -1,0 +1,29 @@
+<Window x:Class="MyCAD.CSharp.Dialogs.DisplaySettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Display, ViewCube &amp; Selection Settings" Width="410" Height="380"
+        WindowStartupLocation="CenterOwner" Background="#181A1F" Foreground="#E6EAF0" ResizeMode="NoResize">
+    <StackPanel Margin="14">
+        <TextBlock Text="ViewCube &amp; Display" FontWeight="Bold" Foreground="#4FC1FF" Margin="0,0,0,6" />
+        <CheckBox x:Name="ShowViewCubeChk" Content="Show ViewCube (NAVVCUBE)" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="ShowUcsChk" Content="Show UCS Icon (UCSICON)" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="ShowGridChk" Content="Show Grid (GRID)" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="AutoLodChk" Content="Enable 4-Tier Auto LOD" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="LodColorChk" Content="Enable LOD Debug Colors" Foreground="#E6EAF0" Margin="0,3" />
+
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,6">
+            <TextBlock Text="ViewCube Opacity:" Width="130" VerticalAlignment="Center" Foreground="#B0BAC9" />
+            <Slider x:Name="OpacitySlider" Minimum="0.2" Maximum="1.0" Width="180" TickFrequency="0.1" IsSnapToTickEnabled="True" />
+        </StackPanel>
+
+        <TextBlock Text="Selection Settings" FontWeight="Bold" Foreground="#4FC1FF" Margin="0,10,0,6" />
+        <CheckBox x:Name="PickFirstChk" Content="Noun/Verb Selection (PICKFIRST)" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="PickAddChk" Content="Use Shift / Add to Selection (PICKADD)" Foreground="#E6EAF0" Margin="0,3" />
+        <CheckBox x:Name="PreselectChk" Content="Preselection Highlight (SELECTIONPREVIEW)" Foreground="#E6EAF0" Margin="0,3" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="Reset Defaults" Padding="10,4" Margin="0,0,8,0" Background="#252932" Foreground="#E6EAF0" BorderBrush="#3A404D" Click="OnReset" />
+            <Button Content="Apply &amp; Close" Padding="12,4" Background="#007ACC" Foreground="White" BorderBrush="#007ACC" Click="OnApply" />
+        </StackPanel>
+    </StackPanel>
+</Window>

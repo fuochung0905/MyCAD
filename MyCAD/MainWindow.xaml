@@ -1,0 +1,454 @@
+<Window x:Class="MyCAD.CSharp.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:MyCAD.CSharp"
+        Title="MyCAD Studio - AutoCAD-Grade Viewport, VPORTS &amp; Multi-Document Engine" Width="1440" Height="900"
+        WindowStartupLocation="CenterScreen"
+        Background="#16181D" Foreground="#E6EAF0">
+    <Window.Resources>
+        <Style TargetType="Button" x:Key="RibbonBtn">
+            <Setter Property="Background" Value="#252932" />
+            <Setter Property="Foreground" Value="#E6EAF0" />
+            <Setter Property="BorderBrush" Value="#3A404D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Margin" Value="2,2" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+
+        <Style TargetType="Button" x:Key="RibbonLargeBtn" BasedOn="{StaticResource RibbonBtn}">
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Margin" Value="3,4" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style TargetType="Button" x:Key="HudPillBtn">
+            <Setter Property="Background" Value="#CC1E2228" />
+            <Setter Property="Foreground" Value="#A0C8F0" />
+            <Setter Property="BorderBrush" Value="#D2414B5A" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="Margin" Value="0,0,5,0" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+
+        <Style TargetType="ToggleButton" x:Key="StatusToggle">
+            <Setter Property="Background" Value="#1E222A" />
+            <Setter Property="Foreground" Value="#9AA5B5" />
+            <Setter Property="BorderBrush" Value="#3D4454" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,1" />
+            <Setter Property="Margin" Value="2,1" />
+            <Setter Property="FontSize" Value="11" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="#007ACC" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#B0BAC9" />
+            <Setter Property="Background" Value="#1B1E24" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd" Background="#1B1E24" BorderBrush="#2E3440" BorderThickness="1,1,1,0"
+                                Padding="12,4" Margin="0,0,2,0">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#282D36" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#007ACC" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#232832" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- 1. Top Menu Bar (File | Edit | Draw (Jigs) | View | Tools) -->
+        <Menu DockPanel.Dock="Top" Background="#14161A" Foreground="#C8D0DC" BorderBrush="#262A32" BorderThickness="0,0,0,1">
+            <MenuItem Header="File" Background="#14161A" Foreground="#C8D0DC">
+                <MenuItem Header="New Drawing" Click="OnNewDrawingTab" />
+                <MenuItem Header="Exit" Click="OnExitApp" />
+            </MenuItem>
+            <MenuItem Header="Edit" Background="#14161A" Foreground="#C8D0DC">
+                <MenuItem Header="Undo" Click="OnUndo" />
+                <MenuItem Header="Clear Scene" Click="OnClear" />
+            </MenuItem>
+            <MenuItem Header="Draw (Jigs)" Background="#14161A" Foreground="#C8D0DC">
+                <MenuItem Header="Box" Click="OnAddBox" />
+                <MenuItem Header="Cylinder" Click="OnAddCylinder" />
+                <MenuItem Header="Sphere" Click="OnAddSphere" />
+            </MenuItem>
+            <MenuItem Header="View" Background="#14161A" Foreground="#C8D0DC">
+                <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
+                <MenuItem Header="Regen Bitmap Preview" Click="OnRegen" />
+            </MenuItem>
+            <MenuItem Header="Tools" Background="#14161A" Foreground="#C8D0DC">
+                <MenuItem Header="Stress 100k Edges (Bitmap)" Click="OnStress100k" />
+            </MenuItem>
+        </Menu>
+
+        <!-- 2. Red 'A' Application Button + Quick Access Toolbar + AutoCAD Ribbon Tabs -->
+        <DockPanel DockPanel.Dock="Top" Background="#181A1F">
+            <Border DockPanel.Dock="Top" Background="#181A1F" Padding="6,4,6,0">
+                <StackPanel Orientation="Horizontal">
+                    <Border Background="#D92B2B" CornerRadius="3" Width="28" Height="24" Margin="0,0,8,0">
+                        <TextBlock Text="A" Foreground="White" FontWeight="Bold" FontSize="14"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <Button Style="{StaticResource RibbonBtn}" Content="New" Padding="6,2" Click="OnNewDrawingTab" />
+                    <Button Style="{StaticResource RibbonBtn}" Content="Undo" Padding="6,2" Click="OnUndo" />
+                    <Button Style="{StaticResource RibbonBtn}" Content="Zoom" Padding="6,2" Click="OnZoomExtents" />
+                </StackPanel>
+            </Border>
+
+            <TabControl Background="#1F2228" BorderBrush="#2E3440" Height="98">
+                <TabItem Header="Home">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <!-- DRAW Panel -->
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="DRAW" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonLargeBtn}" Content="Line" Tag="LINE" Click="OnCommandButton" />
+                                    <UniformGrid Columns="2" Rows="3" Margin="2">
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Polyline" Tag="PLINE" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Rectangle" Tag="RECT" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Circle" Tag="CIRCLE" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Polygon" Tag="POLYGON" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Arc" Tag="ARC" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Ellipse" Tag="ELLIPSE" Click="OnCommandButton" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 3D PRIMITIVES Panel -->
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="3D PRIMITIVES" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonLargeBtn}" Content="Box" Click="OnAddBox" />
+                                    <UniformGrid Columns="2" Rows="3" Margin="2">
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Cylinder" Click="OnAddCylinder" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Sphere" Click="OnAddSphere" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Cone" Tag="CONE" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Wedge" Tag="WEDGE" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Pyramid" Tag="PYRAMID" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Torus" Tag="TORUS" Click="OnCommandButton" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- MODIFY Panel -->
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="MODIFY" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource RibbonLargeBtn}" Content="Move" Tag="MOVE" Click="OnCommandButton" />
+                                    <UniformGrid Columns="2" Rows="3" Margin="2">
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Copy" Tag="COPY" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Undo" Click="OnUndo" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Mirror" Tag="MIRROR" Click="OnCommandButton" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Clear" Click="OnClear" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Erase" Click="OnUndo" />
+                                        <Button Style="{StaticResource RibbonBtn}" Content="Regen" Click="OnRegen" />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- LAYERS Panel -->
+                        <Border Padding="8,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="LAYERS" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <ComboBox Width="130" SelectedIndex="0" Margin="0,2,0,4">
+                                        <ComboBoxItem Content="0" />
+                                        <ComboBoxItem Content="3D_SOLIDS" />
+                                        <ComboBoxItem Content="CUT_OUTER" />
+                                    </ComboBox>
+                                    <Button Style="{StaticResource RibbonBtn}" Content="Layer Properties" Tag="LAYER" Click="OnCommandButton" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Solid">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Extrude" Tag="EXTRUDE" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Revolve" Tag="REVOLVE" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Union" Tag="UNION" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Subtract" Tag="SUBTRACT" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Stress 100k" Click="OnStress100k" />
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Visualize">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="VISUAL STYLES" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <ComboBox x:Name="VisualStyleCombo" Width="165" Margin="4,10" SelectedIndex="5"
+                                          SelectionChanged="OnVisualStyleChanged">
+                                    <ComboBoxItem Content="2D Wireframe" />
+                                    <ComboBoxItem Content="Wireframe" />
+                                    <ComboBoxItem Content="Hidden" />
+                                    <ComboBoxItem Content="Conceptual" />
+                                    <ComboBoxItem Content="Shaded" />
+                                    <ComboBoxItem Content="Shaded with Edges" />
+                                    <ComboBoxItem Content="Shades of Gray" />
+                                    <ComboBoxItem Content="Sketchy" />
+                                    <ComboBoxItem Content="X-Ray" />
+                                    <ComboBoxItem Content="Realistic" />
+                                </ComboBox>
+                            </DockPanel>
+                        </Border>
+                        <Border BorderBrush="#2E3440" BorderThickness="0,0,1,0" Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="VPORTS" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <ComboBox x:Name="VportsCombo" Width="130" Margin="4,10" SelectedIndex="0"
+                                          SelectionChanged="OnVportsChanged">
+                                    <ComboBoxItem Content="Single" />
+                                    <ComboBoxItem Content="2 Vertical" />
+                                    <ComboBoxItem Content="2 Horizontal" />
+                                    <ComboBoxItem Content="4 Equal" />
+                                </ComboBox>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="6,2">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Bottom" Text="4-TIER AUTO LOD" FontSize="9" Foreground="#7A869A" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="RibbonLodBtn" Style="{StaticResource StatusToggle}" Content="Auto LOD" IsChecked="True" Padding="10,4" Margin="4,8"
+                                                  Checked="OnLodChanged" Unchecked="OnLodChanged" />
+                                    <ToggleButton x:Name="RibbonLodColorBtn" Style="{StaticResource StatusToggle}" Content="LOD Colors" IsChecked="False" Padding="10,4" Margin="4,8"
+                                                  Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="View">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Zoom Extents" Click="OnZoomExtents" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="SE Isometric" Click="OnViewIso" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Top" Click="OnViewTop" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Front" Click="OnViewFront" />
+                        <Button Style="{StaticResource RibbonLargeBtn}" Content="Right" Click="OnViewRight" />
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="Manage">
+                    <StackPanel Orientation="Horizontal" Background="#1F2228">
+                        <Button Style="{StaticResource RibbonBtn}" Content="LASER_UNFOLD" Tag="LASER_UNFOLD" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="FRAME_GEN" Tag="FRAME_GEN" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="HOLE_GEN" Tag="HOLE_GEN" Click="OnCommandButton" />
+                        <Button Style="{StaticResource RibbonBtn}" Content="MACHINE_BOM" Tag="MACHINE_BOM" Click="OnCommandButton" />
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+
+        <!-- 3. Bottom Drafting Status Bar -->
+        <Border DockPanel.Dock="Bottom" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="26">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,2">
+                    <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggle}" Content="GRID F7" IsChecked="True" />
+                    <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggle}" Content="ORTHO F8" />
+                    <ToggleButton x:Name="BtnOsnap" Style="{StaticResource StatusToggle}" Content="OSNAP F3" IsChecked="True" />
+                    <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggle}" Content="POLAR F10" />
+                    <ToggleButton x:Name="BtnLod" Style="{StaticResource StatusToggle}" Content="AUTO LOD" IsChecked="True" Checked="OnLodChanged" Unchecked="OnLodChanged" />
+                    <ToggleButton x:Name="BtnLodColors" Style="{StaticResource StatusToggle}" Content="LOD COLOR" IsChecked="False" Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
+                </StackPanel>
+                <TextBlock x:Name="StatusText" Text="Ready" Foreground="#A8B3C2" VerticalAlignment="Center" Margin="10,0" FontSize="11" />
+            </DockPanel>
+        </Border>
+
+        <!-- 4. Bottom Command Prompt (Green Terminal Text matching Python ConsoleWidget) -->
+        <Border DockPanel.Dock="Bottom" Background="#111317" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="115">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#1D2026" Height="22" Padding="8,2">
+                    <TextBlock Text="Command Prompt" Foreground="#B0BAC9" FontSize="11" FontWeight="SemiBold" />
+                </Border>
+                <Border DockPanel.Dock="Bottom" Background="#16191F" Padding="8,4">
+                    <DockPanel>
+                        <TextBlock Text="Command: " Foreground="#4FC1FF" FontFamily="Consolas" VerticalAlignment="Center" FontWeight="Bold" />
+                        <TextBox x:Name="CommandInput" Background="#111317" Foreground="#E6EAF0" BorderThickness="0"
+                                 FontFamily="Consolas" FontSize="12" KeyDown="OnCommandInputKeyDown" />
+                    </DockPanel>
+                </Border>
+                <TextBox x:Name="ConsoleOutput" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
+                         Background="#111317" Foreground="#4ADE80" BorderThickness="0"
+                         FontFamily="Consolas" FontSize="12" Padding="8,4" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- 5. Left Feature Tree (Model Hierarchy matching Python FeatureTreeWidget) -->
+        <Border DockPanel.Dock="Left" Width="230" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
+                    <TextBlock Text="Feature Tree" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
+                </Border>
+                <Border DockPanel.Dock="Top" Background="#1B1E24" Padding="8,4" BorderBrush="#2A2E38" BorderThickness="0,0,0,1">
+                    <TextBlock x:Name="HierarchyHeader" Text="Model Hierarchy (0 parts)" Foreground="#A8B3C2" FontSize="11" />
+                </Border>
+                <ListView x:Name="PartListView" Background="#181A1F" Foreground="#E6EAF0" BorderThickness="0"
+                          SelectionChanged="OnPartListSelected">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="Object Name" Width="135" DisplayMemberBinding="{Binding DisplayName}" />
+                            <GridViewColumn Header="Type" Width="80" DisplayMemberBinding="{Binding Kind}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+        </Border>
+
+        <!-- 6. Right Properties Palette (matching Python PropertiesPaletteSet) -->
+        <Border DockPanel.Dock="Right" Width="245" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="1,0,0,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
+                    <TextBlock Text="Properties" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
+                </Border>
+                <Border DockPanel.Dock="Top" Background="#1E222A" Padding="8,4">
+                    <TextBlock Text="PROPERTIES" Foreground="#9AA5B5" FontSize="11" FontWeight="Bold" />
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8,6">
+                        <TextBlock x:Name="PropSelectionTitle" Text="No selection" Foreground="#C8D0DC" Margin="0,0,0,8" FontWeight="SemiBold" />
+
+                        <Border Background="#22262F" Padding="6,3" Margin="0,2">
+                            <TextBlock Text="- General" Foreground="#B0BAC9" FontWeight="SemiBold" FontSize="11" />
+                        </Border>
+                        <Grid Margin="4,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="95" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="20" /><RowDefinition Height="20" /><RowDefinition Height="20" /><RowDefinition Height="20" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Color" Foreground="#9AA5B5" FontSize="11" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="■ ByLayer" Foreground="#E6EAF0" FontSize="11" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Layer" Foreground="#9AA5B5" FontSize="11" />
+                            <TextBlock x:Name="PropLayer" Grid.Row="1" Grid.Column="1" Text="3D_SOLIDS" Foreground="#E6EAF0" FontSize="11" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Linetype" Foreground="#9AA5B5" FontSize="11" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="ByLayer" Foreground="#E6EAF0" FontSize="11" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Lineweight" Foreground="#9AA5B5" FontSize="11" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="ByLayer" Foreground="#E6EAF0" FontSize="11" />
+                        </Grid>
+
+                        <Border Background="#22262F" Padding="6,3" Margin="0,8,0,2">
+                            <TextBlock Text="- Geometry &amp; LOD" Foreground="#B0BAC9" FontWeight="SemiBold" FontSize="11" />
+                        </Border>
+                        <StackPanel Margin="4,4">
+                            <TextBlock x:Name="PropName" Text="Name: (none)" Foreground="#E6EAF0" FontSize="11" Margin="0,2" />
+                            <TextBlock x:Name="PropKind" Text="Type: -" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
+                            <TextBlock x:Name="PropTris" Text="Triangles: 0" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
+                            <TextBlock x:Name="PropEdges" Text="Edges: 0" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
+                            <TextBlock x:Name="PropLod" Text="LOD Stats: L0:0 L1:0 L2:0 L3:0" Foreground="#4FC1FF" FontSize="11" Margin="0,4,0,2" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PropRender" Text="Bitmap Preview: 0 ms" Foreground="#7CE38B" FontSize="11" Margin="0,4,0,2" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- 7. Center Drawing Tabs + Model/Layout1/Layout2 Space Tabs -->
+        <DockPanel>
+            <!-- Top Drawing Tabs Bar -->
+            <Border DockPanel.Dock="Top" Background="#16181D" BorderBrush="#2B3038" BorderThickness="0,0,0,1" Height="28">
+                <StackPanel Orientation="Horizontal" Margin="6,2">
+                    <Button Style="{StaticResource HudPillBtn}" Content="Drawing1.dwg" Background="#282D36" BorderBrush="#007ACC" Foreground="White" />
+                    <Button Style="{StaticResource HudPillBtn}" Content="+" Click="OnNewDrawingTab" />
+                </StackPanel>
+            </Border>
+
+            <!-- Space Tabs (Model | Layout1 | Layout2) -->
+            <TabControl x:Name="WorkspaceTabs" TabStripPlacement="Bottom" Background="#16181D" BorderBrush="#2E3440" SelectionChanged="OnWorkspaceTabChanged">
+                <TabItem x:Name="ModelTab" Header="■ Model">
+                    <Grid>
+                        <local:ViewportContainerControl x:Name="GsViewportContainer" Margin="0" />
+
+                        <!-- Top-Left In-Canvas Viewport Controls: [ - ] [ SE Isometric ] [ Shaded with Edges ] -->
+                        <Popup x:Name="HudControlsPopup" AllowsTransparency="True" Placement="Relative"
+                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                <Button x:Name="HudCfgBtn" Style="{StaticResource HudPillBtn}" Content="[-]" Click="OnHudCycleVports" />
+                                <Button x:Name="HudViewBtn" Style="{StaticResource HudPillBtn}" Content="[ SE Isometric ]" Click="OnHudCycleView" />
+                                <Button x:Name="HudStyleBtn" Style="{StaticResource HudPillBtn}" Content="[ Shaded with Edges ]" Click="OnHudCycleStyle" />
+                            </StackPanel>
+                        </Popup>
+
+                        <!-- Top-Right Floating 3D ViewCube (8-dir Compass + WCS) -->
+                        <Popup x:Name="ViewCubePopup" AllowsTransparency="True" Placement="Relative"
+                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+                            <local:ViewCubeControl x:Name="ViewCube" />
+                        </Popup>
+
+                        <!-- Dynamic Input & OSNAP Floating Tooltip (follows cursor inside viewport) -->
+                        <Popup x:Name="CursorHudPopup" AllowsTransparency="True" Placement="Relative"
+                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+                            <StackPanel>
+                                <Border x:Name="SnapBadge" Background="#E61E6E3A" BorderBrush="#4ADE80" BorderThickness="1"
+                                        CornerRadius="3" Padding="6,2" Margin="0,0,0,4" Visibility="Collapsed">
+                                    <TextBlock x:Name="SnapBadgeText" Text="Endpoint (0.0, 0.0, 0.0)" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                </Border>
+                                <Border Background="#DD16191F" BorderBrush="#3A404D" BorderThickness="1" CornerRadius="3" Padding="6,3">
+                                    <StackPanel>
+                                        <TextBlock x:Name="CoordXText" Text="X: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
+                                        <TextBlock x:Name="CoordYText" Text="Y: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
+                                        <TextBlock x:Name="CoordZText" Text="Z: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Popup>
+                    </Grid>
+                </TabItem>
+
+                <TabItem Header="Layout1">
+                    <Grid Background="#16181D" Margin="16">
+                        <Border Background="White" BorderBrush="#8892A0" BorderThickness="1" Padding="18">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Bottom" BorderBrush="#191C23" BorderThickness="1.5" Height="56" Margin="0,10,0,0" Padding="8,4">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="PROJECT: MYCAD STUDIO (C++ / CLI / C#)" Foreground="#191C23" FontWeight="Bold" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="DRAWING: LAYOUT1 - 2D BITMAP PREVIEW" Foreground="#191C23" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="SCALE: 1:1" Foreground="#191C23" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border BorderBrush="#007ACC" BorderThickness="1.2">
+                                    <local:Preview2DBitmapControl x:Name="LayoutPreviewControl" />
+                                </Border>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </DockPanel>
+</Window>

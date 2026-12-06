@@ -1,0 +1,21 @@
+<Window x:Class="MyCAD.CSharp.Dialogs.QuickSelectWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quick Select (QSELECT)" Width="360" Height="270"
+        WindowStartupLocation="CenterOwner" Background="#181A1F" Foreground="#E6EAF0" ResizeMode="NoResize">
+    <StackPanel Margin="14">
+        <TextBlock Text="Object Type:" Foreground="#B0BAC9" Margin="0,0,0,4" />
+        <ComboBox x:Name="TypeCombo" Margin="0,0,0,10" SelectedIndex="0" />
+
+        <TextBlock Text="Layer:" Foreground="#B0BAC9" Margin="0,0,0,4" />
+        <ComboBox x:Name="LayerCombo" Margin="0,0,0,10" SelectedIndex="0" />
+
+        <TextBlock Text="How to apply:" Foreground="#B0BAC9" Margin="0,0,0,4" />
+        <CheckBox x:Name="IncludeInNewSet" Content="Include in new selection set" IsChecked="True" Foreground="#E6EAF0" Margin="0,0,0,16" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="OK" Width="85" Padding="8,4" Margin="0,0,8,0" Background="#007ACC" Foreground="White" BorderBrush="#007ACC" Click="OnOk" />
+            <Button Content="Cancel" Width="85" Padding="8,4" Background="#252932" Foreground="#E6EAF0" BorderBrush="#3A404D" Click="OnCancel" />
+        </StackPanel>
+    </StackPanel>
+</Window>

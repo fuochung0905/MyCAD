@@ -1,0 +1,335 @@
+// -*- coding: utf-8 -*-
+#include "cad_core_c_api.h"
+#include "geometry_core.h"
+#include "spatial_core.h"
+#include "selection_core.h"
+#include "lod_core.h"
+#include "command_core.h"
+#include "cad_math_core.h"
+#include "cad_snap_core.h"
+
+#include <cstdlib>
+#include <cstring>
+
+using namespace MyCAD;
+
+namespace {
+
+template<typename T>
+T* allocate_and_copy(const std::vector<T>& vec) {
+    if (vec.empty()) return nullptr;
+    size_t byte_size = vec.size() * sizeof(T);
+    T* buf = static_cast<T*>(std::malloc(byte_size));
+    if (buf) {
+        std::memcpy(buf, vec.data(), byte_size);
+    }
+    return buf;
+}
+
+} // namespace
+
+extern "C" {
+
+CAD_API const char* cad_core_get_version() {
+    return "MyCAD C++ Core Engine v1.0.0 (x64 Release)";
+}
+
+CAD_API int32_t cad_core_generate_box(
+    float dx, float dy, float dz,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+) {
+    std::vector<Vec3> verts;
+    std::vector<Vec3> norms;
+    std::vector<TriIndices> tris;
+    std::vector<EdgeIndices> edges;
+    AABB aabb;
+
+    GeometryCore::GenerateBox(dx, dy, dz, verts, norms, tris, edges, aabb);
+
+    *out_vert_count = (int32_t)verts.size();
+    *out_tri_count = (int32_t)tris.size();
+    *out_edge_count = (int32_t)edges.size();
+
+    *out_vertices = allocate_and_copy(verts);
+    *out_normals = allocate_and_copy(norms);
+    *out_triangles = allocate_and_copy(tris);
+    *out_edges = allocate_and_copy(edges);
+    if (out_aabb) *out_aabb = aabb;
+
+    return 1;
+}
+
+CAD_API int32_t cad_core_generate_cylinder(
+    float radius, float height, int32_t segments,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+) {
+    std::vector<Vec3> verts;
+    std::vector<Vec3> norms;
+    std::vector<TriIndices> tris;
+    std::vector<EdgeIndices> edges;
+    AABB aabb;
+
+    GeometryCore::GenerateCylinder(radius, height, segments, verts, norms, tris, edges, aabb);
+
+    *out_vert_count = (int32_t)verts.size();
+    *out_tri_count = (int32_t)tris.size();
+    *out_edge_count = (int32_t)edges.size();
+
+    *out_vertices = allocate_and_copy(verts);
+    *out_normals = allocate_and_copy(norms);
+    *out_triangles = allocate_and_copy(tris);
+    *out_edges = allocate_and_copy(edges);
+    if (out_aabb) *out_aabb = aabb;
+
+    return 1;
+}
+
+CAD_API int32_t cad_core_generate_sphere(
+    float radius, int32_t rings, int32_t sectors,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count,
+    AABB* out_aabb
+) {
+    std::vector<Vec3> verts;
+    std::vector<Vec3> norms;
+    std::vector<TriIndices> tris;
+    std::vector<EdgeIndices> edges;
+    AABB aabb;
+
+    GeometryCore::GenerateSphere(radius, rings, sectors, verts, norms, tris, edges, aabb);
+
+    *out_vert_count = (int32_t)verts.size();
+    *out_tri_count = (int32_t)tris.size();
+    *out_edge_count = (int32_t)edges.size();
+
+    *out_vertices = allocate_and_copy(verts);
+    *out_normals = allocate_and_copy(norms);
+    *out_triangles = allocate_and_copy(tris);
+    *out_edges = allocate_and_copy(edges);
+    if (out_aabb) *out_aabb = aabb;
+
+    return 1;
+}
+
+CAD_API void cad_core_calculate_normals(
+    const Vec3* vertices, int32_t vertex_count,
+    const TriIndices* triangles, int32_t triangle_count,
+    Vec3* out_normals
+) {
+    GeometryCore::CalculateNormals(vertices, vertex_count, triangles, triangle_count, out_normals);
+}
+
+CAD_API void cad_core_compute_aabb(
+    const Vec3* vertices, int32_t vertex_count,
+    const Vec3* position,
+    AABB* out_aabb
+) {
+    if (!out_aabb) return;
+    Vec3 pos = position ? *position : Vec3(0, 0, 0);
+    *out_aabb = GeometryCore::ComputeAABB(vertices, vertex_count, pos);
+}
+
+CAD_API int32_t cad_core_raycast_mesh(
+    const Ray3D* ray,
+    const Vec3* obj_pos,
+    const Vec3* vertices, int32_t vertex_count,
+    const TriIndices* triangles, int32_t triangle_count,
+    const AABB* cached_aabb,
+    HitResult* out_result
+) {
+    if (!ray || !out_result) return 0;
+    Vec3 pos = obj_pos ? *obj_pos : Vec3(0, 0, 0);
+    AABB aabb = cached_aabb ? *cached_aabb : GeometryCore::ComputeAABB(vertices, vertex_count, Vec3(0,0,0));
+
+    *out_result = SpatialCore::RaycastMesh(*ray, pos, vertices, vertex_count, triangles, triangle_count, aabb);
+    return out_result->hit;
+}
+
+CAD_API void cad_core_accumulate_extents(
+    const AABB* aabbs, int32_t count,
+    AABB* out_scene_extents
+) {
+    if (!out_scene_extents) return;
+    SpatialCore::AccumulateSceneExtents(aabbs, count, *out_scene_extents);
+}
+
+CAD_API int32_t cad_core_test_window_selection(
+    const float* screen_pts_xy, int32_t point_count,
+    float rect_left, float rect_top, float rect_right, float rect_bottom
+) {
+    bool res = SelectionCore::TestWindowSelection(screen_pts_xy, point_count, rect_left, rect_top, rect_right, rect_bottom);
+    return res ? 1 : 0;
+}
+
+CAD_API int32_t cad_core_test_crossing_selection(
+    const float* screen_pts_xy, int32_t point_count,
+    const EdgeIndices* edges, int32_t edge_count,
+    float rect_left, float rect_top, float rect_right, float rect_bottom
+) {
+    bool res = SelectionCore::TestCrossingSelection(screen_pts_xy, point_count, edges, edge_count, rect_left, rect_top, rect_right, rect_bottom);
+    return res ? 1 : 0;
+}
+
+CAD_API int32_t cad_core_cluster_mesh(
+    const Vec3* in_vertices, int32_t in_vert_count,
+    const TriIndices* in_triangles, int32_t in_tri_count,
+    float grid_size,
+    Vec3** out_vertices, int32_t* out_vert_count,
+    Vec3** out_normals,
+    TriIndices** out_triangles, int32_t* out_tri_count,
+    EdgeIndices** out_edges, int32_t* out_edge_count
+) {
+    std::vector<Vec3> verts;
+    std::vector<Vec3> norms;
+    std::vector<TriIndices> tris;
+    std::vector<EdgeIndices> edges;
+
+    LODCore::ClusterMesh(in_vertices, in_vert_count, in_triangles, in_tri_count, grid_size,
+                         verts, norms, tris, edges);
+
+    *out_vert_count = (int32_t)verts.size();
+    *out_tri_count = (int32_t)tris.size();
+    *out_edge_count = (int32_t)edges.size();
+
+    *out_vertices = allocate_and_copy(verts);
+    *out_normals = allocate_and_copy(norms);
+    *out_triangles = allocate_and_copy(tris);
+    *out_edges = allocate_and_copy(edges);
+
+    return 1;
+}
+
+CAD_API void cad_core_batch_translate(
+    Vec3* vertices, int32_t vertex_count,
+    float dx, float dy, float dz
+) {
+    CommandCore::BatchTranslate(vertices, vertex_count, dx, dy, dz);
+}
+
+CAD_API void cad_core_batch_rotate(
+    Vec3* vertices, int32_t vertex_count,
+    const Vec3* pivot, const Vec3* axis, float angle_rad
+) {
+    if (!pivot || !axis) return;
+    CommandCore::BatchRotateAroundAxis(vertices, vertex_count, *pivot, *axis, angle_rad);
+}
+
+CAD_API void cad_core_batch_scale(
+    Vec3* vertices, int32_t vertex_count,
+    const Vec3* pivot, float sx, float sy, float sz
+) {
+    if (!pivot) return;
+    CommandCore::BatchScale(vertices, vertex_count, *pivot, sx, sy, sz);
+}
+
+CAD_API void cad_core_free_buffer(void* ptr) {
+    if (ptr) {
+        std::free(ptr);
+    }
+}
+
+// --- LibreCAD Geometry Math & Snap C-API Implementations ---
+
+CAD_API int32_t cad_math_intersect_line_line(
+    const Vec3* p1, const Vec3* p2,
+    const Vec3* p3, const Vec3* p4,
+    int32_t segment_only,
+    Vec3* out_intersection,
+    float tolerance)
+{
+    if (!p1 || !p2 || !p3 || !p4 || !out_intersection) return 0;
+    return CadMathCore::IntersectLineLine(*p1, *p2, *p3, *p4, segment_only != 0, *out_intersection, tolerance) ? 1 : 0;
+}
+
+CAD_API int32_t cad_math_intersect_line_circle(
+    const Vec3* p1, const Vec3* p2,
+    const Vec3* center, float radius,
+    int32_t segment_only,
+    Vec3* out_pt1, Vec3* out_pt2,
+    float tolerance)
+{
+    if (!p1 || !p2 || !center || !out_pt1 || !out_pt2) return 0;
+    return CadMathCore::IntersectLineCircle(*p1, *p2, *center, radius, segment_only != 0, *out_pt1, *out_pt2, tolerance);
+}
+
+CAD_API int32_t cad_math_intersect_circle_circle(
+    const Vec3* c1, float r1,
+    const Vec3* c2, float r2,
+    Vec3* out_pt1, Vec3* out_pt2,
+    float tolerance)
+{
+    if (!c1 || !c2 || !out_pt1 || !out_pt2) return 0;
+    return CadMathCore::IntersectCircleCircle(*c1, r1, *c2, r2, *out_pt1, *out_pt2, tolerance);
+}
+
+CAD_API void cad_math_nearest_point_on_line(
+    const Vec3* pt, const Vec3* l1, const Vec3* l2,
+    int32_t clamp_to_segment,
+    Vec3* out_proj, float* out_dist_sq)
+{
+    if (!pt || !l1 || !l2 || !out_proj) return;
+    *out_proj = CadMathCore::NearestPointOnLine(*pt, *l1, *l2, clamp_to_segment != 0, out_dist_sq);
+}
+
+CAD_API int32_t cad_math_calculate_fillet(
+    const Vec3* l1_p1, const Vec3* l1_p2,
+    const Vec3* l2_p1, const Vec3* l2_p2,
+    float radius,
+    FilletResult* out_result)
+{
+    if (!l1_p1 || !l1_p2 || !l2_p1 || !l2_p2 || !out_result) return 0;
+    *out_result = CadMathCore::CalculateFillet(*l1_p1, *l1_p2, *l2_p1, *l2_p2, radius);
+    return out_result->success;
+}
+
+CAD_API int32_t cad_math_calculate_chamfer(
+    const Vec3* l1_p1, const Vec3* l1_p2,
+    const Vec3* l2_p1, const Vec3* l2_p2,
+    float dist1, float dist2,
+    ChamferResult* out_result)
+{
+    if (!l1_p1 || !l1_p2 || !l2_p1 || !l2_p2 || !out_result) return 0;
+    *out_result = CadMathCore::CalculateChamfer(*l1_p1, *l1_p2, *l2_p1, *l2_p2, dist1, dist2);
+    return out_result->success;
+}
+
+CAD_API double cad_math_eval_expression(
+    const char* expression,
+    int32_t* out_ok)
+{
+    if (!expression) {
+        if (out_ok) *out_ok = 0;
+        return 0.0;
+    }
+    bool ok = false;
+    double val = CadMathCore::EvaluateExpression(expression, &ok);
+    if (out_ok) *out_ok = ok ? 1 : 0;
+    return val;
+}
+
+CAD_API int32_t cad_snap_find_best_snap(
+    const Vec3* cursor_world,
+    float aperture_world_dist,
+    uint32_t active_snap_mask,
+    const LineSegment3D* lines, int32_t line_count,
+    const CircleData3D* circles, int32_t circle_count,
+    const Vec3* ref_point,
+    CadSnapResult* out_result)
+{
+    if (!cursor_world || !out_result) return 0;
+    *out_result = CadSnapCore::FindBestSnap(*cursor_world, aperture_world_dist, active_snap_mask,
+                                           lines, line_count, circles, circle_count, ref_point);
+    return out_result->snapped;
+}
+
+} // extern "C"

@@ -97,6 +97,88 @@ namespace NativeCLI {
         Realistic = 9
     };
 
+    public enum class GsModelRenderType
+    {
+        UserBackground1 = -3,    
+        UserBackground2 = -2,    
+        UserBackground = -1,      
+        Main = 0,                 
+        Sprite = 1,               
+        Direct = 2,               
+        Highlight = 3,           
+        HighlightSelection = 4,   
+        DirectTopmost = 5,       
+        Contrast = 6,            
+        UserForeground1 = 7,     
+        UserForeground2 = 8,     
+        UserForeground3 = 9       
+    };
+
+    public enum class GsSelectionMode
+    {
+        Window = 0,              
+        Crossing = 1,             
+        Fence = 2,               
+        WPoly = 3,                
+        CPoly = 4,                
+        Point = 16,              
+        PointLast = 17,           
+        Auto = 32                
+    };
+
+    public enum class GsRenderMode
+    {
+        Optimized2D = 0,
+        Wireframe = 1,
+        HiddenLine = 2,
+        FlatShaded = 3,
+        GouraudShaded = 4,
+        FlatShadedWithWireframe = 5,
+        GouraudShadedWithWireframe = 6,
+        None = 7                  
+    };
+
+    public enum class GsMatrixType
+    {
+        Viewing = 0,          // World -> Eye
+        Projection = 1,       // Eye -> NDC
+        Screen = 2,           // NDC -> pixel
+        WorldToDevice = 3     // World -> pixel
+    };
+
+    public ref class GsModelCLI sealed
+    {
+    private:
+        void* _model;
+        bool _disposed;
+
+    internal:
+        void* NativeHandle() { return _model; }
+
+    public:
+        GsModelCLI(GsModelRenderType renderType);
+        ~GsModelCLI();
+        !GsModelCLI();
+
+        property int Count { int get(); }
+        property GsModelRenderType RenderType { GsModelRenderType get(); void set(GsModelRenderType value); }
+        property bool Selectable { bool get(); void set(bool value); }                       // setSelectable
+        property GsRenderMode RenderModeOverride { GsRenderMode get(); void set(GsRenderMode value); }
+        void SetViewExtentsCalculation(bool enable);                                          // setEnableViewExtentsCalculation
+        void SetNodeColor(int index, System::UInt32 rgb, bool useColor);
+
+        int AddMesh(CadMeshCLI^ mesh, float ox, float oy, float oz);                  // onAdded -> index
+        bool UpdateMesh(int index, CadMeshCLI^ mesh, float ox, float oy, float oz);   // onModified
+        bool Erase(int index);                                                        // onErased
+        void Clear();
+        void Highlight(int index, bool on);
+        void Hide(int index, bool hide);
+        void Invalidate();
+        bool GetExtents(
+            [System::Runtime::InteropServices::Out] Vec3CLI% minPoint,
+            [System::Runtime::InteropServices::Out] Vec3CLI% maxPoint);
+    };
+
     /// <summary>
     /// Managed C++/CLI wrapper for native C++ OpenGL GSView (HWND viewport).
     /// </summary>
@@ -144,6 +226,64 @@ namespace NativeCLI {
         void SetViewPreset(GsViewPreset preset);
         void ZoomExtents();
         void Render();
+
+        // ---- Device (OdGsDevice)
+        void Invalidate();
+        property System::UInt32 BackgroundColor { System::UInt32 get(); void set(System::UInt32 rgb); }
+        void SetGridVisible(bool visible);
+
+        // ---- Camera (OdGsView::setView & dieu huong)
+        void SetView(Vec3CLI position, Vec3CLI target, Vec3CLI upVector, float fieldWidth, float fieldHeight, bool perspective);
+        void GetView(
+            [System::Runtime::InteropServices::Out] Vec3CLI% position,
+            [System::Runtime::InteropServices::Out] Vec3CLI% target,
+            [System::Runtime::InteropServices::Out] Vec3CLI% upVector,
+            [System::Runtime::InteropServices::Out] float% fieldWidth,
+            [System::Runtime::InteropServices::Out] float% fieldHeight,
+            [System::Runtime::InteropServices::Out] bool% perspective);
+        property bool IsPerspective { bool get(); void set(bool value); }
+        void Zoom(float factor);
+        void ZoomAt(int screenX, int screenY, float factor);
+        void ZoomWindow(int x0, int y0, int x1, int y1);
+        void PanPixels(int dx, int dy);
+        void Dolly(float eyeDx, float eyeDy, float eyeDz);
+        void Orbit(float yawDeltaDeg, float pitchDeltaDeg);
+        void Roll(float angleDeg);
+
+        // ---- Theo dung API ODA (OdGsView)
+        property GsRenderMode RenderMode { GsRenderMode get(); void set(GsRenderMode value); }
+        property float LensLength { float get(); void set(float value); }       // mm, mac dinh 50
+        property float FocalLength { float get(); }
+        void SetFrontClip(bool enable, float distance);
+        void SetBackClip(bool enable, float distance);
+        void OrbitCamera(float xOrbitRad, float yOrbitRad);                     // OdGsView::orbit
+        void PanCamera(float xPanRad, float yPanRad);                           // OdGsView::pan
+        void ZoomExtents(Vec3CLI minPoint, Vec3CLI maxPoint);                   // zoomExtents(min,max)
+        void ZoomWindowNdc(float lowerLeftX, float lowerLeftY, float upperRightX, float upperRightY);
+        bool PointInView(Vec3CLI point);
+        bool ExtentsInView(Vec3CLI minPoint, Vec3CLI maxPoint);
+        float GetNumPixelsInUnitSquare(Vec3CLI point);
+
+        // ---- Ma tran / toa do
+        array<float>^ GetMatrix(GsMatrixType type);        // column-major 16 phan tu
+        bool WorldToScreen(Vec3CLI world,
+            [System::Runtime::InteropServices::Out] float% screenX,
+            [System::Runtime::InteropServices::Out] float% screenY);
+        void ScreenToWorldRay(int screenX, int screenY,
+            [System::Runtime::InteropServices::Out] Vec3CLI% origin,
+            [System::Runtime::InteropServices::Out] Vec3CLI% direction);
+
+        // ---- Selection (OdGsView::select)
+        int Select(int x0, int y0, int x1, int y1, GsSelectionMode mode, bool append);
+        int SelectPoints(array<int>^ xy, GsSelectionMode mode, bool append);    // Fence/WPoly/CPoly: [x0,y0,x1,y1,...]
+        property int SelectedCount { int get(); }
+        array<int>^ GetSelectedIndices();
+        void ClearSelection();
+
+        // ---- Model
+        void AttachModel(GsModelCLI^ model);     // thay model chinh (kMain), dung chung duoc
+        void AddModel(GsModelCLI^ model);        // model phu (overlay, jig...)
+        void EraseModel(GsModelCLI^ model);
     };
 
 } // namespace NativeCLI

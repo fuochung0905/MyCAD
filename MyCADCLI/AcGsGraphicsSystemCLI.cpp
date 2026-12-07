@@ -70,6 +70,17 @@ namespace NativeCLI {
             return r;
         }
 
+        void PullNativeCamera(GsViewCLI^ nativeView, AcGsViewTransformCLI^ t)
+        {
+            if (nativeView == nullptr || t == nullptr) return;
+            Vec3CLI p, tg, up;
+            float fw = 0.0f, fh = 0.0f;
+            bool persp = false;
+            nativeView->GetView(p, tg, up, fw, fh, persp);
+            if (fw <= 0.0f || fh <= 0.0f) return;
+            t->SetView(p, tg, up, fw, fh, persp);
+        }
+
         AabbCLI UnionAabb(AabbCLI a, AabbCLI b)
         {
             AabbCLI u{};
@@ -634,15 +645,17 @@ namespace NativeCLI {
         Vec3CLI offset = SubVec(_transform->Position, _transform->Target);
         double r = std::sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z);
         if (r < 1e-4) return;
-        float yawDeg = static_cast<float>(std::atan2(offset.Y, offset.X) * (180.0 / 3.14159265358979323846));
-        float pitchDeg = static_cast<float>(std::asin(std::clamp(static_cast<double>(offset.Z) / r, -0.999, 0.999)) * (180.0 / 3.14159265358979323846));
-        _nativeView->SetCamera(yawDeg, pitchDeg);
+        // Day DU camera (position/target/up/field) thay vi chi yaw/pitch; giu kieu chieu hien tai cua native
+        _nativeView->SetView(_transform->Position, _transform->Target, _transform->UpVector,
+                             static_cast<float>(_transform->FieldWidth), static_cast<float>(_transform->FieldHeight),
+                             _nativeView->IsPerspective);
     }
 
     void AcGsViewCLI::SetView(Vec3CLI position, Vec3CLI target, Vec3CLI upVector, double fieldWidth, double fieldHeight, bool perspective)
     {
         _transform->SetView(position, target, upVector, fieldWidth, fieldHeight, perspective);
-        SyncCameraToNative();
+        if (_nativeView != nullptr)
+            _nativeView->SetView(position, target, upVector, static_cast<float>(fieldWidth), static_cast<float>(fieldHeight), perspective);
     }
 
     void AcGsViewCLI::SetViewPreset(GsViewPreset preset)
@@ -765,11 +778,16 @@ namespace NativeCLI {
             _transform->FieldWidth = span;
             _transform->FieldHeight = span * 0.75;
         }
-        if (_nativeView != nullptr) _nativeView->ZoomExtents();
+        if (_nativeView != nullptr)
+        {
+            _nativeView->ZoomExtents();
+            PullNativeCamera(_nativeView, _transform);
+        }
     }
 
     void AcGsViewCLI::ZoomWindow(Vec3CLI minPoint, Vec3CLI maxPoint)
     {
+        PullNativeCamera(_nativeView, _transform);
         Vec3CLI center = MakeVec((minPoint.X + maxPoint.X) * 0.5f, (minPoint.Y + maxPoint.Y) * 0.5f, (minPoint.Z + maxPoint.Z) * 0.5f);
         double w = std::max(1.0, static_cast<double>(std::fabs(maxPoint.X - minPoint.X)));
         double h = std::max(1.0, static_cast<double>(std::fabs(maxPoint.Y - minPoint.Y)));
@@ -784,6 +802,7 @@ namespace NativeCLI {
 
     void AcGsViewCLI::Dolly(Vec3CLI delta)
     {
+        PullNativeCamera(_nativeView, _transform);
         _transform->Position = AddVec(_transform->Position, delta);
         _transform->Target = AddVec(_transform->Target, delta);
         SyncCameraToNative();
@@ -791,17 +810,20 @@ namespace NativeCLI {
 
     void AcGsViewCLI::Orbit(double yawDeltaDeg, double pitchDeltaDeg)
     {
+        PullNativeCamera(_nativeView, _transform);
         _transform->Orbit(yawDeltaDeg, pitchDeltaDeg);
         SyncCameraToNative();
     }
 
     void AcGsViewCLI::Roll(double angleDeg)
     {
+        PullNativeCamera(_nativeView, _transform);
         double rad = angleDeg * (3.14159265358979323846 / 180.0);
         Vec3CLI f = NormalizeVec(SubVec(_transform->Target, _transform->Position));
         Vec3CLI r = NormalizeVec(CrossVec(f, _transform->UpVector));
         Vec3CLI u = CrossVec(r, f);
         _transform->UpVector = NormalizeVec(AddVec(ScaleVec(u, static_cast<float>(std::cos(rad))), ScaleVec(r, static_cast<float>(std::sin(rad)))));
+        SyncCameraToNative();   // truoc day Roll khong bao gio toi native
     }
 
     int AcGsViewCLI::PickAt(int screenX, int screenY)

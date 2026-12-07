@@ -20,8 +20,8 @@ namespace MyCAD.CSharp.Presentation
 
         public ViewManager()
         {
-            NamedViews.Add(new NamedViewEntry { Name = "Home (SE Isometric)", YawDeg = 45f, PitchDeg = 35.264f, VisualStyle = GsVisualStyle.ShadedWithEdges });
-            NamedViews.Add(new NamedViewEntry { Name = "Top Plan", YawDeg = -90f, PitchDeg = 89.9f, VisualStyle = GsVisualStyle.Wireframe2D });
+            NamedViews.Add(new NamedViewEntry { Name = "Home (SE Isometric)", YawDeg = -45f, PitchDeg = 35.264f, VisualStyle = GsVisualStyle.ShadedWithEdges });
+            NamedViews.Add(new NamedViewEntry { Name = "Top Plan", YawDeg = -90f, PitchDeg = 90f, VisualStyle = GsVisualStyle.Wireframe2D });
             NamedViews.Add(new NamedViewEntry { Name = "Front Elevation", YawDeg = -90f, PitchDeg = 0f, VisualStyle = GsVisualStyle.Hidden });
         }
 
@@ -40,7 +40,7 @@ namespace MyCAD.CSharp.Presentation
                 pitchDeg = prev.Pitch;
                 return true;
             }
-            yawDeg = 45f;
+            yawDeg = -45f;
             pitchDeg = 35.264f;
             return false;
         }
@@ -185,7 +185,7 @@ namespace MyCAD.CSharp.Presentation
         public bool DynamicInputEnabled { get; set; } = true;
         public bool DynamicUcsEnabled { get; set; } = true;
         public bool ViewCubeVisible { get; set; } = true;
-        public double ViewCubeOpacity { get; set; } = 0.95;
+        public double ViewCubeOpacity { get; set; } = 0.5;   // AutoCAD: ViewCube mo ~50% khi khong dung
         public bool AutoLodEnabled { get; set; } = true;
         public bool LodDebugColors { get; set; } = false;
         public int CrosshairSize { get; set; } = 16;
@@ -202,7 +202,7 @@ namespace MyCAD.CSharp.Presentation
             DynamicInputEnabled = true;
             DynamicUcsEnabled = true;
             ViewCubeVisible = true;
-            ViewCubeOpacity = 0.95;
+            ViewCubeOpacity = 0.5;
             AutoLodEnabled = true;
             LodDebugColors = false;
             CrosshairSize = 16;

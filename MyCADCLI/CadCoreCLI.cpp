@@ -314,7 +314,7 @@ void GsViewCLI::AddMesh(CadMeshCLI^ mesh, float ox, float oy, float oz)
 {
     if (!_ctx || mesh == nullptr || mesh->Vertices == nullptr || mesh->Vertices->Length < 3) return;
     pin_ptr<float> pV = &mesh->Vertices[0];
-    pin_ptr<float> pN = (mesh->Normals != nullptr && mesh->Normals->Length >= 3) ? &mesh->Normals[0] : nullptr;
+    pin_ptr<float> pN = (mesh->Normals != nullptr && mesh->Normals->Length >= mesh->Vertices->Length) ? &mesh->Normals[0] : nullptr;
     pin_ptr<int> pT = (mesh->Triangles != nullptr && mesh->Triangles->Length >= 3) ? &mesh->Triangles[0] : nullptr;
     pin_ptr<int> pE = (mesh->Edges != nullptr && mesh->Edges->Length >= 2) ? &mesh->Edges[0] : nullptr;
     gs_view_add_mesh(
@@ -390,7 +390,7 @@ void GsViewCLI::SetCamera(float yawDeg, float pitchDeg)
 
 void GsViewCLI::GetCamera(float% yawDeg, float% pitchDeg)
 {
-    float y = 45.0f, p = 35.264f;
+    float y = -45.0f, p = 35.264f;
     if (_ctx) gs_view_get_camera(_ctx, &y, &p);
     yawDeg = y;
     pitchDeg = p;
@@ -405,7 +405,7 @@ void GsViewCLI::SetMeshRaw(array<float>^ vertices, array<float>^ normals, array<
     const Vec3* vPtr = reinterpret_cast<const Vec3*>(pV);
     int vCount = vertices->Length / 3;
 
-    pin_ptr<float> pN = (normals != nullptr && normals->Length >= 3) ? &normals[0] : nullptr;
+    pin_ptr<float> pN = (normals != nullptr && normals->Length >= vertices->Length) ? &normals[0] : nullptr;
     const Vec3* nPtr = pN ? reinterpret_cast<const Vec3*>(pN) : nullptr;
 
     pin_ptr<int> pT = (triangles != nullptr && triangles->Length >= 3) ? &triangles[0] : nullptr;
@@ -432,6 +432,290 @@ void GsViewCLI::ZoomExtents()
 void GsViewCLI::Render()
 {
     if (_ctx) gs_view_render(_ctx);
+}
+
+// ============================================================================
+// GsModelCLI (OdGsModel) + phan mo rong GsViewCLI theo OdGsView/OdGsDevice
+// ============================================================================
+
+namespace {
+    // Ghim mang managed va goi gs_model_add_mesh (index < 0) hoac gs_model_update_mesh
+    static int PushMeshToModel(void* model, int index, CadMeshCLI^ mesh, float ox, float oy, float oz)
+    {
+        if (model == nullptr || mesh == nullptr || mesh->Vertices == nullptr || mesh->Vertices->Length < 3) return -1;
+        int vCount = mesh->Vertices->Length / 3;
+        pin_ptr<float> pV = &mesh->Vertices[0];
+        // Normals chi dung khi du so dinh; thieu thi native tu tinh
+        bool hasN = mesh->Normals != nullptr && mesh->Normals->Length >= vCount * 3;
+        pin_ptr<float> pN = hasN ? &mesh->Normals[0] : nullptr;
+        bool hasT = mesh->Triangles != nullptr && mesh->Triangles->Length >= 3;
+        pin_ptr<int> pT = hasT ? &mesh->Triangles[0] : nullptr;
+        bool hasE = mesh->Edges != nullptr && mesh->Edges->Length >= 2;
+        pin_ptr<int> pE = hasE ? &mesh->Edges[0] : nullptr;
+
+        const Vec3* v = reinterpret_cast<const Vec3*>(pV);
+        const Vec3* n = hasN ? reinterpret_cast<const Vec3*>(pN) : nullptr;
+        const TriIndices* t = hasT ? reinterpret_cast<const TriIndices*>(pT) : nullptr;
+        const EdgeIndices* e = hasE ? reinterpret_cast<const EdgeIndices*>(pE) : nullptr;
+        int tCount = hasT ? mesh->Triangles->Length / 3 : 0;
+        int eCount = hasE ? mesh->Edges->Length / 2 : 0;
+
+        if (index < 0)
+            return gs_model_add_mesh(model, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
+        return gs_model_update_mesh(model, index, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
+    }
+
+    inline Vec3CLI ToVec(const float* p)
+    {
+        Vec3CLI v;
+        v.X = p[0]; v.Y = p[1]; v.Z = p[2];
+        return v;
+    }
+}
+
+GsModelCLI::GsModelCLI(GsModelRenderType renderType)
+{
+    _disposed = false;
+    _model = gs_model_create(static_cast<int32_t>(renderType));
+}
+
+GsModelCLI::~GsModelCLI()
+{
+    this->!GsModelCLI();
+}
+
+GsModelCLI::!GsModelCLI()
+{
+    if (_disposed) return;
+    _disposed = true;
+    if (_model != nullptr)
+    {
+        gs_model_release(_model);   // chi tha ref cua wrapper; view van giu model
+        _model = nullptr;
+    }
+}
+
+int GsModelCLI::Count::get() { return _model ? gs_model_get_count(_model) : 0; }
+
+GsModelRenderType GsModelCLI::RenderType::get()
+{
+    return static_cast<GsModelRenderType>(_model ? gs_model_get_render_type(_model) : 0);
+}
+
+void GsModelCLI::RenderType::set(GsModelRenderType value)
+{
+    if (_model) gs_model_set_render_type(_model, static_cast<int32_t>(value));
+}
+
+bool GsModelCLI::Selectable::get() { return _model && gs_model_is_selectable(_model) != 0; }
+void GsModelCLI::Selectable::set(bool value) { if (_model) gs_model_set_selectable(_model, value ? 1 : 0); }
+
+GsRenderMode GsModelCLI::RenderModeOverride::get()
+{
+    return static_cast<GsRenderMode>(_model ? gs_model_get_render_mode_override(_model) : 7);
+}
+
+void GsModelCLI::RenderModeOverride::set(GsRenderMode value)
+{
+    if (_model) gs_model_set_render_mode_override(_model, static_cast<int32_t>(value));
+}
+
+void GsModelCLI::SetViewExtentsCalculation(bool enable)
+{
+    if (_model) gs_model_set_view_extents_calculation(_model, enable ? 1 : 0);
+}
+
+void GsModelCLI::SetNodeColor(int index, System::UInt32 rgb, bool useColor)
+{
+    if (_model) gs_model_set_node_color(_model, index, rgb, useColor ? 1 : 0);
+}
+
+int GsModelCLI::AddMesh(CadMeshCLI^ mesh, float ox, float oy, float oz)
+{
+    return PushMeshToModel(_model, -1, mesh, ox, oy, oz);
+}
+
+bool GsModelCLI::UpdateMesh(int index, CadMeshCLI^ mesh, float ox, float oy, float oz)
+{
+    return index >= 0 && PushMeshToModel(_model, index, mesh, ox, oy, oz) == 1;
+}
+
+bool GsModelCLI::Erase(int index) { return _model && gs_model_erase(_model, index) != 0; }
+void GsModelCLI::Clear() { if (_model) gs_model_clear(_model); }
+void GsModelCLI::Highlight(int index, bool on) { if (_model) gs_model_highlight(_model, index, on ? 1 : 0); }
+void GsModelCLI::Hide(int index, bool hide) { if (_model) gs_model_hide(_model, index, hide ? 1 : 0); }
+void GsModelCLI::Invalidate() { if (_model) gs_model_invalidate(_model); }
+
+bool GsModelCLI::GetExtents(Vec3CLI% minPoint, Vec3CLI% maxPoint)
+{
+    float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0};
+    bool ok = _model && gs_model_get_extents(_model, mn, mx) != 0;
+    minPoint = ToVec(mn);
+    maxPoint = ToVec(mx);
+    return ok;
+}
+
+// ---- GsViewCLI: Device
+void GsViewCLI::Invalidate() { if (_ctx) gs_view_invalidate(_ctx); }
+
+System::UInt32 GsViewCLI::BackgroundColor::get() { return _ctx ? gs_view_get_background_color(_ctx) : 0x16181Du; }
+void GsViewCLI::BackgroundColor::set(System::UInt32 rgb) { if (_ctx) gs_view_set_background_color(_ctx, rgb); }
+
+void GsViewCLI::SetGridVisible(bool visible) { if (_ctx) gs_view_set_grid_visible(_ctx, visible ? 1 : 0); }
+
+// ---- GsViewCLI: Camera
+void GsViewCLI::SetView(Vec3CLI position, Vec3CLI target, Vec3CLI upVector, float fieldWidth, float fieldHeight, bool perspective)
+{
+    if (!_ctx) return;
+    float p[3] = { position.X, position.Y, position.Z };
+    float t[3] = { target.X, target.Y, target.Z };
+    float u[3] = { upVector.X, upVector.Y, upVector.Z };
+    gs_view_set_view(_ctx, p, t, u, fieldWidth, fieldHeight, perspective ? 1 : 0);
+}
+
+void GsViewCLI::GetView(Vec3CLI% position, Vec3CLI% target, Vec3CLI% upVector, float% fieldWidth, float% fieldHeight, bool% perspective)
+{
+    float p[3] = {0, 0, 0}, t[3] = {0, 0, 0}, u[3] = {0, 0, 1};
+    float fw = 0, fh = 0;
+    int32_t persp = 0;
+    if (_ctx) gs_view_get_view(_ctx, p, t, u, &fw, &fh, &persp);
+    position = ToVec(p);
+    target = ToVec(t);
+    upVector = ToVec(u);
+    fieldWidth = fw;
+    fieldHeight = fh;
+    perspective = persp != 0;
+}
+
+bool GsViewCLI::IsPerspective::get() { return _ctx && gs_view_is_perspective(_ctx) != 0; }
+void GsViewCLI::IsPerspective::set(bool value) { if (_ctx) gs_view_set_perspective(_ctx, value ? 1 : 0); }
+
+void GsViewCLI::Zoom(float factor) { if (_ctx) gs_view_zoom(_ctx, factor); }
+void GsViewCLI::ZoomAt(int screenX, int screenY, float factor) { if (_ctx) gs_view_zoom_at(_ctx, screenX, screenY, factor); }
+void GsViewCLI::ZoomWindow(int x0, int y0, int x1, int y1) { if (_ctx) gs_view_zoom_window(_ctx, x0, y0, x1, y1); }
+void GsViewCLI::PanPixels(int dx, int dy) { if (_ctx) gs_view_pan_pixels(_ctx, dx, dy); }
+void GsViewCLI::Dolly(float eyeDx, float eyeDy, float eyeDz) { if (_ctx) gs_view_dolly(_ctx, eyeDx, eyeDy, eyeDz); }
+void GsViewCLI::Orbit(float yawDeltaDeg, float pitchDeltaDeg) { if (_ctx) gs_view_orbit(_ctx, yawDeltaDeg, pitchDeltaDeg); }
+void GsViewCLI::Roll(float angleDeg) { if (_ctx) gs_view_roll(_ctx, angleDeg); }
+
+// ---- GsViewCLI: API theo ODA
+GsRenderMode GsViewCLI::RenderMode::get() { return static_cast<GsRenderMode>(_ctx ? gs_view_get_render_mode(_ctx) : 6); }
+void GsViewCLI::RenderMode::set(GsRenderMode value) { if (_ctx) gs_view_set_render_mode(_ctx, static_cast<int32_t>(value)); }
+
+float GsViewCLI::LensLength::get() { return _ctx ? gs_view_get_lens_length(_ctx) : 50.0f; }
+void GsViewCLI::LensLength::set(float value) { if (_ctx) gs_view_set_lens_length(_ctx, value); }
+float GsViewCLI::FocalLength::get() { return _ctx ? gs_view_get_focal_length(_ctx) : 0.0f; }
+
+void GsViewCLI::SetFrontClip(bool enable, float distance) { if (_ctx) gs_view_set_front_clip(_ctx, enable ? 1 : 0, distance); }
+void GsViewCLI::SetBackClip(bool enable, float distance) { if (_ctx) gs_view_set_back_clip(_ctx, enable ? 1 : 0, distance); }
+void GsViewCLI::OrbitCamera(float xOrbitRad, float yOrbitRad) { if (_ctx) gs_view_orbit_camera(_ctx, xOrbitRad, yOrbitRad); }
+void GsViewCLI::PanCamera(float xPanRad, float yPanRad) { if (_ctx) gs_view_pan_camera(_ctx, xPanRad, yPanRad); }
+
+void GsViewCLI::ZoomExtents(Vec3CLI minPoint, Vec3CLI maxPoint)
+{
+    if (!_ctx) return;
+    float mn[3] = { minPoint.X, minPoint.Y, minPoint.Z };
+    float mx[3] = { maxPoint.X, maxPoint.Y, maxPoint.Z };
+    gs_view_zoom_extents_box(_ctx, mn, mx);
+}
+
+void GsViewCLI::ZoomWindowNdc(float lowerLeftX, float lowerLeftY, float upperRightX, float upperRightY)
+{
+    if (_ctx) gs_view_zoom_window_ndc(_ctx, lowerLeftX, lowerLeftY, upperRightX, upperRightY);
+}
+
+bool GsViewCLI::PointInView(Vec3CLI point)
+{
+    return _ctx && gs_view_point_in_view(_ctx, point.X, point.Y, point.Z) != 0;
+}
+
+bool GsViewCLI::ExtentsInView(Vec3CLI minPoint, Vec3CLI maxPoint)
+{
+    if (!_ctx) return false;
+    float mn[3] = { minPoint.X, minPoint.Y, minPoint.Z };
+    float mx[3] = { maxPoint.X, maxPoint.Y, maxPoint.Z };
+    return gs_view_extents_in_view(_ctx, mn, mx) != 0;
+}
+
+float GsViewCLI::GetNumPixelsInUnitSquare(Vec3CLI point)
+{
+    float px = 0.0f, py = 0.0f;
+    if (_ctx) gs_view_get_num_pixels_in_unit_square(_ctx, point.X, point.Y, point.Z, &px, &py);
+    return px;
+}
+
+int GsViewCLI::SelectPoints(array<int>^ xy, GsSelectionMode mode, bool append)
+{
+    if (!_ctx || xy == nullptr || xy->Length < 2) return 0;
+    pin_ptr<int> p = &xy[0];
+    const int* raw = p;
+    return gs_view_select_points(_ctx, raw, xy->Length / 2, static_cast<int32_t>(mode), append ? 1 : 0);
+}
+
+// ---- GsViewCLI: Matrix
+array<float>^ GsViewCLI::GetMatrix(GsMatrixType type)
+{
+    auto result = gcnew array<float>(16);
+    float m[16] = {};
+    if (_ctx) gs_view_get_matrix(_ctx, static_cast<int32_t>(type), m);
+    for (int i = 0; i < 16; ++i) result[i] = m[i];
+    return result;
+}
+
+bool GsViewCLI::WorldToScreen(Vec3CLI world, float% screenX, float% screenY)
+{
+    float sx = 0, sy = 0;
+    bool ok = _ctx && gs_view_world_to_screen(_ctx, world.X, world.Y, world.Z, &sx, &sy) != 0;
+    screenX = sx;
+    screenY = sy;
+    return ok;
+}
+
+void GsViewCLI::ScreenToWorldRay(int screenX, int screenY, Vec3CLI% origin, Vec3CLI% direction)
+{
+    float o[3] = {0, 0, 0}, d[3] = {0, 0, -1};
+    if (_ctx) gs_view_screen_to_world_ray(_ctx, screenX, screenY, o, d);
+    origin = ToVec(o);
+    direction = ToVec(d);
+}
+
+// ---- GsViewCLI: Selection
+int GsViewCLI::Select(int x0, int y0, int x1, int y1, GsSelectionMode mode, bool append)
+{
+    return _ctx ? gs_view_select(_ctx, x0, y0, x1, y1, static_cast<int32_t>(mode), append ? 1 : 0) : 0;
+}
+
+int GsViewCLI::SelectedCount::get() { return _ctx ? gs_view_get_selected_count(_ctx) : 0; }
+
+array<int>^ GsViewCLI::GetSelectedIndices()
+{
+    int count = SelectedCount;
+    auto result = gcnew array<int>(count);
+    if (count > 0)
+    {
+        pin_ptr<int> p = &result[0];
+        int* raw = p;   // int32_t == int tren MSVC
+        gs_view_get_selected_indices(_ctx, raw, count);
+    }
+    return result;
+}
+
+void GsViewCLI::ClearSelection() { if (_ctx) gs_view_clear_selection(_ctx); }
+
+// ---- GsViewCLI: Model
+void GsViewCLI::AttachModel(GsModelCLI^ model)
+{
+    if (_ctx) gs_view_set_model(_ctx, model != nullptr ? model->NativeHandle() : nullptr);
+}
+
+void GsViewCLI::AddModel(GsModelCLI^ model)
+{
+    if (_ctx && model != nullptr) gs_view_add_model(_ctx, model->NativeHandle());
+}
+
+void GsViewCLI::EraseModel(GsModelCLI^ model)
+{
+    if (_ctx && model != nullptr) gs_view_erase_model(_ctx, model->NativeHandle());
 }
 
 } // namespace NativeCLI

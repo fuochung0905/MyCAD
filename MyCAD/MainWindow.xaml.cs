@@ -49,8 +49,8 @@ namespace MyCAD.CSharp
         private int _hudViewIdx;
         private static readonly (string Name, GsViewPreset Preset, float Yaw, float Pitch)[] _viewCycle =
         {
-            ("SE Isometric", GsViewPreset.Isometric, 45f, 35.264f),
-            ("Top",          GsViewPreset.Top,      -90f, 89f),
+            ("SE Isometric", GsViewPreset.Isometric, -45f, 35.264f),
+            ("Top",          GsViewPreset.Top,      -90f, 90f),
             ("Front",        GsViewPreset.Front,    -90f, 0f),
             ("Right",        GsViewPreset.Right,      0f, 0f),
         };
@@ -59,8 +59,10 @@ namespace MyCAD.CSharp
         {
             InitializeComponent();
 
-            ViewCube.PresetSelected += preset => GsViewportContainer.ActiveViewport.SetViewPreset(preset);
-            ViewCube.CameraOrbited += (yaw, pitch) => GsViewportContainer.ActiveViewport.SetCamera(yaw, pitch);
+            // ViewCube kieu AutoCAD: chi bao huong nhin; viewport giu target/field/projection
+            ViewCube.ViewChanging += ApplyViewCubeOrientation;
+            ViewCube.ProjectionRequested += persp => GsViewportContainer.ActiveViewport.IsPerspective = persp;
+            ViewCube.ZoomExtentsRequested += () => GsViewportContainer.ActiveViewport.ZoomExtents();
 
             _hudSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
             _hudSyncTimer.Tick += (_, _) =>
@@ -68,8 +70,11 @@ namespace MyCAD.CSharp
                 if (IsActive && ModelTab.IsSelected)
                 {
                     var vp = GsViewportContainer.ActiveViewport;
-                    vp.GetCamera(out float y, out float p);
-                    ViewCube.SetAngles(y, p);
+                    if (!ViewCube.IsInteracting &&
+                        vp.GetView(out var vpos, out var vtgt, out var vup, out _, out _, out bool vpersp))
+                    {
+                        ViewCube.SyncCamera(vpos.X, vpos.Y, vpos.Z, vtgt.X, vtgt.Y, vtgt.Z, vup.X, vup.Y, vup.Z, vpersp);
+                    }
                     vp.GetLodStats(out int l0, out int l1, out int l2, out int l3);
                     PropLod.Text = $"LOD Stats: L0:{l0}  L1:{l1}  L2:{l2}  L3:{l3}";
 
@@ -131,6 +136,19 @@ namespace MyCAD.CSharp
             SizeChanged += (_, _) => UpdateHudPopups();
             StateChanged += (_, _) => UpdateHudPopups();
             GsViewportContainer.SizeChanged += (_, _) => UpdateHudPopups();
+        }
+
+        // Dat huong nhin tu ViewCube: giu target va khoang cach, chi doi huong + up
+        private void ApplyViewCubeOrientation((double X, double Y, double Z) eye, (double X, double Y, double Z) up)
+        {
+            var vp = GsViewportContainer.ActiveViewport;
+            if (!vp.GetView(out var pos, out var tgt, out _, out float fw, out float fh, out bool persp)) return;
+            double dx = pos.X - tgt.X, dy = pos.Y - tgt.Y, dz = pos.Z - tgt.Z;
+            double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist < 1e-6) dist = 1.0;
+            var newPos = new Vec3CLI { X = (float)(tgt.X + eye.X * dist), Y = (float)(tgt.Y + eye.Y * dist), Z = (float)(tgt.Z + eye.Z * dist) };
+            var newUp = new Vec3CLI { X = (float)up.X, Y = (float)up.Y, Z = (float)up.Z };
+            vp.SetView(newPos, tgt, newUp, fw, fh, persp);
         }
 
         private void UpdateHudPopups()
@@ -382,7 +400,7 @@ namespace MyCAD.CSharp
         private void OnHudCycleStyle(object sender, RoutedEventArgs e) =>
             VisualStyleCombo.SelectedIndex = (VisualStyleCombo.SelectedIndex + 1) % VisualStyleCombo.Items.Count;
 
-        private void OnViewIso(object sender, RoutedEventArgs e) { ViewCube.SetAngles(45f, 35.264f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Isometric); }
+        private void OnViewIso(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-45f, 35.264f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Isometric); }
         private void OnViewTop(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 89f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Top); }
         private void OnViewFront(object sender, RoutedEventArgs e) { ViewCube.SetAngles(-90f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Front); }
         private void OnViewRight(object sender, RoutedEventArgs e) { ViewCube.SetAngles(0f, 0f); GsViewportContainer.ActiveViewport.SetViewPreset(GsViewPreset.Right); }
@@ -411,7 +429,7 @@ namespace MyCAD.CSharp
         private void ApplyDisplaySettings()
         {
             ViewCubePopup.IsOpen = _displaySettings.ViewCubeVisible && ModelTab.IsSelected;
-            ViewCube.Opacity = _displaySettings.ViewCubeOpacity;
+            ViewCube.InactiveOpacity = _displaySettings.ViewCubeOpacity;
             BtnGrid.IsChecked = _displaySettings.GridEnabled;
             BtnLod.IsChecked = _displaySettings.AutoLodEnabled;
             BtnLodColors.IsChecked = _displaySettings.LodDebugColors;

@@ -22,13 +22,13 @@ namespace MyCAD.CSharp
     {
         private readonly List<(Border Frame, GsViewHwndHost Host)> _viewports = new();
         private int _activeIndex;
-        private readonly List<(CadMeshCLI Mesh, float OX, float OY, float OZ)> _sceneMeshes = new();
+        private readonly GsModelCLI _sceneModel = new GsModelCLI(GsModelRenderType.Main);
         private GsVisualStyle _currentStyle = GsVisualStyle.ShadedWithEdges;
         private bool _selectionMode;
         private bool _autoLod = true;
         private bool _lodDebugColors;
-
         public event Action<GsViewHwndHost>? ActiveViewportChanged;
+        public GsModelCLI SceneModel => _sceneModel;
 
         public GsViewHwndHost ActiveViewport =>
             _viewports.Count > 0 ? _viewports[Math.Clamp(_activeIndex, 0, _viewports.Count - 1)].Host : throw new InvalidOperationException();
@@ -85,6 +85,7 @@ namespace MyCAD.CSharp
         {
             int idx = _viewports.Count;
             var host = new GsViewHwndHost();
+            host.AttachModel(_sceneModel);   // gan truoc khi HWND duoc tao (BuildWindowCore)
             host.Loaded += (_, _) =>
             {
                 host.SetVisualStyle(_currentStyle);
@@ -122,23 +123,23 @@ namespace MyCAD.CSharp
 
         public void ClearScene()
         {
-            _sceneMeshes.Clear();
-            foreach (var (_, host) in _viewports) host.Clear();
+            _sceneModel.Clear();   // model tu invalidate moi viewport dang dung no
         }
 
-        public void AddMeshToScene(CadMeshCLI mesh, float ox = 0, float oy = 0, float oz = 0)
+        /// <summary>Them mesh vao model chung; tra ve index node (dung cho Select/Highlight).</summary>
+        public int AddMeshToScene(CadMeshCLI mesh, float ox = 0, float oy = 0, float oz = 0)
         {
-            _sceneMeshes.Add((mesh, ox, oy, oz));
-            foreach (var (_, host) in _viewports) host.AddMesh(mesh, ox, oy, oz);
+            int index = _sceneModel.AddMesh(mesh, ox, oy, oz);
+            // Giu hanh vi cu: moi viewport zoom extents sau khi them (chi doi camera, ve tre)
+            foreach (var (_, host) in _viewports) host.ZoomExtents();
+            return index;
         }
 
         private void SyncSceneToAll()
         {
+            // Model da dung chung -> chi can dong bo trang thai hien thi
             foreach (var (_, host) in _viewports)
             {
-                host.Clear();
-                foreach (var (m, ox, oy, oz) in _sceneMeshes)
-                    host.AddMesh(m, ox, oy, oz);
                 host.SetVisualStyle(_currentStyle);
                 host.SetSelectionMode(_selectionMode);
             }

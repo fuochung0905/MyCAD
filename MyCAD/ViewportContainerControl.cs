@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using MyCAD.NativeCLI;
 
@@ -22,20 +24,76 @@ namespace MyCAD.CSharp
     {
         private readonly List<(Border Frame, GsViewHwndHost Host)> _viewports = new();
         private int _activeIndex;
-        private readonly GsModelCLI _sceneModel = new GsModelCLI(GsModelRenderType.Main);
+        private GsModelCLI _sceneModel = new GsModelCLI(GsModelRenderType.Main);
         private GsVisualStyle _currentStyle = GsVisualStyle.ShadedWithEdges;
-        private bool _selectionMode;
+        private bool _selectionMode = true;
         private bool _autoLod = true;
         private bool _lodDebugColors;
         public event Action<GsViewHwndHost>? ActiveViewportChanged;
+        public event Action? ActiveViewportSizeChanged;
         public GsModelCLI SceneModel => _sceneModel;
+
+        public void SetSceneModel(GsModelCLI model)
+        {
+            _sceneModel = model ?? throw new ArgumentNullException(nameof(model));
+            foreach (var (_, host) in _viewports)
+            {
+                host.AttachModel(_sceneModel);
+                host.SetVisualStyle(_currentStyle);
+                host.SetSelectionMode(_selectionMode);
+                host.SetAutoLod(_autoLod);
+                host.SetLodDebugColors(_lodDebugColors);
+            }
+        }
 
         public GsViewHwndHost ActiveViewport =>
             _viewports.Count > 0 ? _viewports[Math.Clamp(_activeIndex, 0, _viewports.Count - 1)].Host : throw new InvalidOperationException();
 
+        public Border? ActiveFrame =>
+            _viewports.Count > 0 ? _viewports[Math.Clamp(_activeIndex, 0, _viewports.Count - 1)].Frame : null;
+
+        public int ActiveIndex => _activeIndex;
+        public int ViewportCount => _viewports.Count;
+
+        public void ActivateViewport(int index) => SetActiveIndex(index);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
         public ViewportContainerControl()
         {
             SetLayout(ViewportLayoutMode.Single);
+            Loaded += (_, _) =>
+            {
+                ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
+                ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
+            };
+            Unloaded += (_, _) => ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
+        }
+
+        private void OnThreadFilterMessage(ref MSG msg, ref bool handled)
+        {
+            const int WM_LBUTTONDOWN = 0x0201;
+            const int WM_RBUTTONDOWN = 0x0204;
+            const int WM_MBUTTONDOWN = 0x0207;
+            const int WM_MOUSEACTIVATE = 0x0021;
+
+            if (msg.message != WM_LBUTTONDOWN &&
+                msg.message != WM_RBUTTONDOWN &&
+                msg.message != WM_MBUTTONDOWN &&
+                msg.message != WM_MOUSEACTIVATE)
+                return;
+
+            for (int i = 0; i < _viewports.Count; i++)
+            {
+                IntPtr hostHwnd = _viewports[i].Host.Handle;
+                if (hostHwnd != IntPtr.Zero && (msg.hwnd == hostHwnd || IsChild(hostHwnd, msg.hwnd)))
+                {
+                    if (i != _activeIndex)
+                        SetActiveIndex(i);
+                    break;
+                }
+            }
         }
 
         public void SetLayout(ViewportLayoutMode mode)
@@ -102,6 +160,11 @@ namespace MyCAD.CSharp
                 Margin = new Thickness(1)
             };
             frame.MouseDown += (_, _) => SetActiveIndex(idx);
+            frame.SizeChanged += (_, _) =>
+            {
+                if (idx == _activeIndex)
+                    ActiveViewportSizeChanged?.Invoke();
+            };
             SetRow(frame, row);
             SetColumn(frame, col);
             Children.Add(frame);
@@ -124,6 +187,19 @@ namespace MyCAD.CSharp
         public void ClearScene()
         {
             _sceneModel.Clear();   // model tu invalidate moi viewport dang dung no
+        }
+
+        /// <summary>Them nhieu mesh vao model chung (BuildNode da luong C++); tra ve mang index.</summary>
+        public int[] AddMeshesBatchToScene(CadMeshCLI[] meshes, uint[]? rgbColors = null)
+        {
+            int[] indices = _sceneModel.AddMeshesBatch(meshes, rgbColors);
+            foreach (var (_, host) in _viewports) host.ZoomExtents();
+            return indices;
+        }
+
+        public void ZoomExtentsAll()
+        {
+            foreach (var (_, host) in _viewports) host.ZoomExtents();
         }
 
         /// <summary>Them mesh vao model chung; tra ve index node (dung cho Select/Highlight).</summary>
@@ -155,6 +231,11 @@ namespace MyCAD.CSharp
         {
             _selectionMode = enabled;
             foreach (var (_, host) in _viewports) host.SetSelectionMode(enabled);
+        }
+
+        public void SetSelectTool(GsSelectTool tool)
+        {
+            foreach (var (_, host) in _viewports) host.SetSelectTool(tool);
         }
 
         public void SetAutoLod(bool enabled)

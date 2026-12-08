@@ -172,6 +172,58 @@ public class GsViewModelSharingTests
         view.EraseModel(overlay);
     }
 
+    [Fact]
+    public void ParallelBatchAdd_And_CachedExtents_Work_O1()
+    {
+        using var model = new GsModelCLI(GsModelRenderType.Main);
+        var box = CadCoreCLI.GenerateBox(10f, 10f, 10f);
+        var batch = new CadMeshCLI[100];
+        for (int i = 0; i < batch.Length; i++) batch[i] = box;
+
+        int[] indices = model.AddMeshesBatch(batch);
+        Assert.Equal(100, indices.Length);
+        Assert.Equal(100, model.Count);
+
+        using var view = new GsViewCLI(IntPtr.Zero, 400, 300);
+        view.AttachModel(model);
+        view.Render();
+
+        Assert.True(view.GetExtents(out var mn, out var mx));
+        Assert.True(mx.X > mn.X && mx.Y > mn.Y && mx.Z > mn.Z);
+    }
+
+    [Fact]
+    public void Database_SymbolTables_NOD_SysVars_And_Transaction_Work()
+    {
+        var db = new AcDbDatabaseCLI();
+        Assert.True(db.LayerTable.Has("0"));
+        Assert.True(db.BlockTable.Has("*Model_Space"));
+        Assert.True(db.BlockTable.Has("*Paper_Space"));
+        Assert.True(db.LinetypeTable.Has("Continuous"));
+        Assert.True(db.TextStyleTable.Has("Standard"));
+        Assert.True(db.DimStyleTable.Has("Standard"));
+        Assert.True(db.ViewportTable.Has("*ACTIVE"));
+        Assert.True(db.UcsTable.Has("WCS"));
+        Assert.True(db.RegAppTable.Has("ACAD"));
+
+        Assert.True(db.NamedObjectsDictionary.Has("ACAD_GROUP"));
+        Assert.True(db.NamedObjectsDictionary.Has("ACAD_LAYOUT"));
+        Assert.True(db.NamedObjectsDictionary.Has("ACAD_VISUALSTYLE"));
+
+        Assert.Equal("0", db.Clayer);
+        db.LayerTable.Add(new AcDbLayerTableRecordCLI("WALLS", 1));
+        db.Clayer = "WALLS";
+        Assert.Equal("WALLS", db.Clayer);
+
+        using (var tr = db.StartTransaction())
+        {
+            db.AddEntity(new AcDbLineCLI(V(0, 0, 0), V(10, 0, 0)));
+            Assert.Single(db.Entities);
+            tr.Abort();
+        }
+        Assert.Empty(db.Entities);
+    }
+
     private static (Vec3CLI Min, Vec3CLI Max) LocalBounds(CadMeshCLI mesh)
     {
         var v = mesh.Vertices;

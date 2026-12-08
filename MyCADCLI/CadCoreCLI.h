@@ -72,6 +72,18 @@ namespace NativeCLI {
             int maxEdgesLod);
     };
 
+    public enum class GsSelectTool
+    {
+        Auto = 0,
+        Window = 1,
+        Crossing = 2,
+        WPoly = 3,
+        CPoly = 4,
+        Fence = 5,
+        Lasso = 6,
+        Orbit = 7
+    };
+
     public enum class GsViewPreset
     {
         Isometric = 0,
@@ -168,6 +180,9 @@ namespace NativeCLI {
         void SetNodeColor(int index, System::UInt32 rgb, bool useColor);
 
         int AddMesh(CadMeshCLI^ mesh, float ox, float oy, float oz);                  // onAdded -> index
+        array<int>^ AddMeshesBatch(array<CadMeshCLI^>^ meshes);                      // parallel BuildNode batch
+        array<int>^ AddMeshesBatch(array<CadMeshCLI^>^ meshes, array<System::UInt32>^ rgbColors);
+        int LoadAssimpFile(System::String^ filePath);                               // 40+ 3D formats via Assimp
         bool UpdateMesh(int index, CadMeshCLI^ mesh, float ox, float oy, float oz);   // onModified
         bool Erase(int index);                                                        // onErased
         void Clear();
@@ -178,10 +193,6 @@ namespace NativeCLI {
             [System::Runtime::InteropServices::Out] Vec3CLI% minPoint,
             [System::Runtime::InteropServices::Out] Vec3CLI% maxPoint);
     };
-
-    /// <summary>
-    /// Managed C++/CLI wrapper for native C++ OpenGL GSView (HWND viewport).
-    /// </summary>
     public ref class GsViewCLI sealed
     {
     private:
@@ -225,14 +236,15 @@ namespace NativeCLI {
         void GetCamera([System::Runtime::InteropServices::Out] float% yawDeg, [System::Runtime::InteropServices::Out] float% pitchDeg);
         void SetViewPreset(GsViewPreset preset);
         void ZoomExtents();
+        bool GetExtents(
+            [System::Runtime::InteropServices::Out] Vec3CLI% minPoint,
+            [System::Runtime::InteropServices::Out] Vec3CLI% maxPoint);
         void Render();
 
-        // ---- Device (OdGsDevice)
         void Invalidate();
         property System::UInt32 BackgroundColor { System::UInt32 get(); void set(System::UInt32 rgb); }
         void SetGridVisible(bool visible);
 
-        // ---- Camera (OdGsView::setView & dieu huong)
         void SetView(Vec3CLI position, Vec3CLI target, Vec3CLI upVector, float fieldWidth, float fieldHeight, bool perspective);
         void GetView(
             [System::Runtime::InteropServices::Out] Vec3CLI% position,
@@ -250,7 +262,6 @@ namespace NativeCLI {
         void Orbit(float yawDeltaDeg, float pitchDeltaDeg);
         void Roll(float angleDeg);
 
-        // ---- Theo dung API ODA (OdGsView)
         property GsRenderMode RenderMode { GsRenderMode get(); void set(GsRenderMode value); }
         property float LensLength { float get(); void set(float value); }       // mm, mac dinh 50
         property float FocalLength { float get(); }
@@ -264,7 +275,6 @@ namespace NativeCLI {
         bool ExtentsInView(Vec3CLI minPoint, Vec3CLI maxPoint);
         float GetNumPixelsInUnitSquare(Vec3CLI point);
 
-        // ---- Ma tran / toa do
         array<float>^ GetMatrix(GsMatrixType type);        // column-major 16 phan tu
         bool WorldToScreen(Vec3CLI world,
             [System::Runtime::InteropServices::Out] float% screenX,
@@ -273,18 +283,19 @@ namespace NativeCLI {
             [System::Runtime::InteropServices::Out] Vec3CLI% origin,
             [System::Runtime::InteropServices::Out] Vec3CLI% direction);
 
-        // ---- Selection (OdGsView::select)
         int Select(int x0, int y0, int x1, int y1, GsSelectionMode mode, bool append);
-        int SelectPoints(array<int>^ xy, GsSelectionMode mode, bool append);    // Fence/WPoly/CPoly: [x0,y0,x1,y1,...]
+        int SelectPoints(array<int>^ xy, GsSelectionMode mode, bool append);   
         property int SelectedCount { int get(); }
         array<int>^ GetSelectedIndices();
         void ClearSelection();
+        void SetSelectTool(GsSelectTool tool);
+        GsSelectTool GetSelectTool();
+        int SelectAll();
 
-        // ---- Model
-        void AttachModel(GsModelCLI^ model);     // thay model chinh (kMain), dung chung duoc
-        void AddModel(GsModelCLI^ model);        // model phu (overlay, jig...)
+        void AttachModel(GsModelCLI^ model);     
+        void AddModel(GsModelCLI^ model);        
         void EraseModel(GsModelCLI^ model);
     };
 
-} // namespace NativeCLI
-} // namespace MyCAD
+} 
+} 

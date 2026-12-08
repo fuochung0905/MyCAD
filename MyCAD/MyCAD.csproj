@@ -13,9 +13,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MyCADCLI\MyCADCLI.vcxproj" />
+    <ProjectReference Include="..\..\..\ACadSharp\src\ACadSharp\ACadSharp.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="..\refs\native\cad_core.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\assimp-vc145-mtd.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -214,6 +214,8 @@ namespace MyCAD.CSharp.Presentation
         public AcDbLayerTableCLI Table { get; } = new();
         public List<AcDbLayerTableRecordCLI> OrderedLayers { get; } = new();
         public string CurrentLayer { get; private set; } = "0";
+        public bool LayerEvalEnabled { get; set; } = true;
+        private readonly Dictionary<string, bool> _preIsolateOffState = new(StringComparer.OrdinalIgnoreCase);
 
         public LayerManager()
         {
@@ -245,15 +247,87 @@ namespace MyCAD.CSharp.Presentation
             return true;
         }
 
-        public void IsolateLayer(string name)
+        public bool DeleteLayer(string name)
         {
+            if (string.Equals(name, "0", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, CurrentLayer, StringComparison.OrdinalIgnoreCase))
+                return false;
+            int idx = OrderedLayers.FindIndex(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0) return false;
+            OrderedLayers.RemoveAt(idx);
+            return true;
+        }
+
+        public void IsolateLayer(string name) => IsolateLayers(new[] { name });
+
+        public void IsolateLayers(IEnumerable<string> keepNames)
+        {
+            var keep = new HashSet<string>(keepNames, StringComparer.OrdinalIgnoreCase);
+            _preIsolateOffState.Clear();
             foreach (var l in OrderedLayers)
-                l.IsOff = !string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase);
+            {
+                _preIsolateOffState[l.Name] = l.IsOff;
+                l.IsOff = !keep.Contains(l.Name);
+            }
+        }
+
+        public bool UnisolateLayers()
+        {
+            if (_preIsolateOffState.Count == 0) return false;
+            foreach (var l in OrderedLayers)
+            {
+                if (_preIsolateOffState.TryGetValue(l.Name, out bool wasOff))
+                    l.IsOff = wasOff;
+            }
+            _preIsolateOffState.Clear();
+            return true;
+        }
+
+        public int FreezeLayers(IEnumerable<string> names)
+        {
+            int count = 0;
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var l in OrderedLayers)
+            {
+                if (set.Contains(l.Name) && !string.Equals(l.Name, CurrentLayer, StringComparison.OrdinalIgnoreCase))
+                {
+                    l.IsFrozen = true;
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public void ThawAllLayers()
+        {
+            foreach (var l in OrderedLayers) l.IsFrozen = false;
+        }
+
+        public int TurnOffLayers(IEnumerable<string> names)
+        {
+            int count = 0;
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var l in OrderedLayers)
+            {
+                if (set.Contains(l.Name)) { l.IsOff = true; count++; }
+            }
+            return count;
         }
 
         public void AllLayersOn()
         {
             foreach (var l in OrderedLayers) l.IsOff = false;
+        }
+
+        public int SetLocked(IEnumerable<string> names, bool locked)
+        {
+            int count = 0;
+            var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var l in OrderedLayers)
+            {
+                if (set.Contains(l.Name)) { l.IsLocked = locked; count++; }
+            }
+            return count;
         }
     }
 
@@ -286,21 +360,46 @@ namespace MyCAD.CSharp.Presentation
         private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase)
         {
             ["L"] = "LINE",
+            ["LA"] = "LAYER",
             ["PL"] = "PLINE",
             ["C"] = "CIRCLE",
             ["A"] = "ARC",
             ["REC"] = "RECT",
+            ["RECTANG"] = "RECT",
             ["POL"] = "POLYGON",
             ["EL"] = "ELLIPSE",
             ["M"] = "MOVE",
             ["CO"] = "COPY",
             ["CP"] = "COPY",
+            ["RO"] = "ROTATE",
             ["MI"] = "MIRROR",
+            ["AR"] = "ARRAY",
+            ["ARRAYRECT"] = "ARRAY",
+            ["SC"] = "SCALE",
+            ["O"] = "OFFSET",
             ["E"] = "ERASE",
             ["U"] = "UNDO",
+            ["P"] = "PAN",
             ["Z"] = "ZOOM",
             ["ZE"] = "ZOOM",
-            ["LA"] = "LAYER",
+            ["3DO"] = "ORBIT",
+            ["PR"] = "PROPERTIES",
+            ["CH"] = "PROPERTIES",
+            ["MO"] = "PROPERTIES",
+            ["D"] = "DIMSTYLE",
+            ["DLI"] = "DIMLINEAR",
+            ["DAL"] = "DIMALIGNED",
+            ["DRA"] = "DIMRADIUS",
+            ["MT"] = "MTEXT",
+            ["T"] = "MTEXT",
+            ["DT"] = "TEXT",
+            ["B"] = "BLOCK",
+            ["I"] = "INSERT",
+            ["W"] = "WBLOCK",
+            ["XR"] = "XREF",
+            ["PU"] = "PURGE",
+            ["UN"] = "UNITS",
+            ["OP"] = "OPTIONS",
             ["VS"] = "VSCURRENT",
             ["HI"] = "HIDEOBJECTS",
             ["ISO"] = "ISOLATEOBJECTS",

@@ -91,7 +91,14 @@ namespace MyCAD.CSharp
         public void Clear() => SetMesh(null);
 
         // ---------------------------------------------------------- Render mode
-        public void SetVisualStyle(GsVisualStyle style) => _gsView?.SetVisualStyle(style);
+        public GsVisualStyle CurrentVisualStyle { get; private set; } = GsVisualStyle.ShadedWithEdges;
+        public string CurrentViewName { get; private set; } = "SE Isometric";
+
+        public void SetVisualStyle(GsVisualStyle style)
+        {
+            CurrentVisualStyle = style;
+            _gsView?.SetVisualStyle(style);
+        }
         public void SetAutoLod(bool enabled) => _gsView?.SetAutoLod(enabled);
         public void SetLodDebugColors(bool enabled) => _gsView?.SetLodDebugColors(enabled);
         public void GetLodStats(out int l0, out int l1, out int l2, out int l3)
@@ -119,6 +126,9 @@ namespace MyCAD.CSharp
         public int SelectedCount => _gsView?.SelectedCount ?? 0;
         public int[] GetSelectedIndices() => _gsView?.GetSelectedIndices() ?? Array.Empty<int>();
         public void ClearSelection() => _gsView?.ClearSelection();
+        public void SetSelectTool(GsSelectTool tool) => _gsView?.SetSelectTool(tool);
+        public GsSelectTool GetSelectTool() => _gsView?.GetSelectTool() ?? GsSelectTool.Auto;
+        public int SelectAll() => _gsView?.SelectAll() ?? 0;
 
         public void GetCursorInfo(
             out int sx, out int sy,
@@ -144,8 +154,27 @@ namespace MyCAD.CSharp
             set { if (_gsView != null) _gsView.IsPerspective = value; }
         }
 
-        public void SetViewPreset(GsViewPreset preset) => _gsView?.SetViewPreset(preset);
+        public void SetViewPreset(GsViewPreset preset)
+        {
+            CurrentViewName = preset switch
+            {
+                GsViewPreset.Top => "Top",
+                GsViewPreset.Bottom => "Bottom",
+                GsViewPreset.Front => "Front",
+                GsViewPreset.Back => "Back",
+                GsViewPreset.Left => "Left",
+                GsViewPreset.Right => "Right",
+                _ => "SE Isometric"
+            };
+            _gsView?.SetViewPreset(preset);
+        }
         public void ZoomExtents() => _gsView?.ZoomExtents();
+        public bool GetExtents(out Vec3CLI minPoint, out Vec3CLI maxPoint)
+        {
+            if (_gsView != null) return _gsView.GetExtents(out minPoint, out maxPoint);
+            minPoint = maxPoint = default;
+            return false;
+        }
         public void ZoomWindow(int x0, int y0, int x1, int y1) => _gsView?.ZoomWindow(x0, y0, x1, y1);
         public void ZoomAt(int sx, int sy, float factor) => _gsView?.ZoomAt(sx, sy, factor);
         public void PanPixels(int dx, int dy) => _gsView?.PanPixels(dx, dy);

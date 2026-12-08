@@ -8,9 +8,145 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace {
+
+constexpr GLenum kGlArrayBuffer = 0x8892;
+constexpr GLenum kGlElementArrayBuffer = 0x8893;
+constexpr GLenum kGlStaticDraw = 0x88E4;
+
+using PfnGlGenBuffers = void (APIENTRY*)(GLsizei, GLuint*);
+using PfnGlBindBuffer = void (APIENTRY*)(GLenum, GLuint);
+using PfnGlBufferData = void (APIENTRY*)(GLenum, ptrdiff_t, const void*, GLenum);
+using PfnGlDeleteBuffers = void (APIENTRY*)(GLsizei, const GLuint*);
+
+struct GlVboApi {
+    bool probed = false;
+    bool ok = false;
+    PfnGlGenBuffers gen = nullptr;
+    PfnGlBindBuffer bind = nullptr;
+    PfnGlBufferData data = nullptr;
+    PfnGlDeleteBuffers del = nullptr;
+};
+
+GlVboApi& VboApi() {
+    static GlVboApi api;
+    if (!api.probed) {
+        api.probed = true;
+        api.gen  = reinterpret_cast<PfnGlGenBuffers>(wglGetProcAddress("glGenBuffers"));
+        api.bind = reinterpret_cast<PfnGlBindBuffer>(wglGetProcAddress("glBindBuffer"));
+        api.data = reinterpret_cast<PfnGlBufferData>(wglGetProcAddress("glBufferData"));
+        api.del  = reinterpret_cast<PfnGlDeleteBuffers>(wglGetProcAddress("glDeleteBuffers"));
+        api.ok = (api.gen && api.bind && api.data && api.del);
+    }
+    return api;
+}
+
+struct GsBatchBuffers {
+    std::vector<Vec3> verts;
+    std::vector<Vec3> norms;
+    std::vector<uint32_t> faceColors;
+    std::vector<uint32_t> edgeColors;
+    std::vector<uint32_t> tris;
+    std::vector<uint32_t> edges;
+    GLuint vboVerts = 0;
+    GLuint vboNorms = 0;
+    GLuint vboFaceColors = 0;
+    GLuint vboEdgeColors = 0;
+    GLuint vboTris = 0;
+    GLuint vboEdges = 0;
+    bool built = false;
+    bool vboUploaded = false;
+    bool dirty = true;
+    int32_t builtStyle = -1;
+
+    void ReleaseVbos() {
+        auto& api = VboApi();
+        if (api.ok) {
+            GLuint bufs[6] = { vboVerts, vboNorms, vboFaceColors, vboEdgeColors, vboTris, vboEdges };
+            for (GLuint b : bufs) if (b) api.del(1, &b);
+        }
+        vboVerts = vboNorms = vboFaceColors = vboEdgeColors = vboTris = vboEdges = 0;
+        vboUploaded = false;
+    }
+
+    void Invalidate() {
+        dirty = true;
+        built = false;
+        vboUploaded = false;
+    }
+
+    ~GsBatchBuffers() { ReleaseVbos(); }
+};
+
+constexpr GLenum kGlFramebuffer        = 0x8D40;
+constexpr GLenum kGlReadFramebuffer    = 0x8CA8;
+constexpr GLenum kGlDrawFramebuffer    = 0x8CA9;
+constexpr GLenum kGlColorAttachment0   = 0x8CE0;
+constexpr GLenum kGlDepthAttachment    = 0x8D00;
+constexpr GLenum kGlRenderbuffer       = 0x8D41;
+constexpr GLenum kGlRgba8              = 0x8058;
+constexpr GLenum kGlDepthComponent24   = 0x81A6;
+constexpr GLenum kGlFramebufferComplete = 0x8CD5;
+
+using PfnGlGenFramebuffers        = void (APIENTRY*)(GLsizei, GLuint*);
+using PfnGlDeleteFramebuffers     = void (APIENTRY*)(GLsizei, const GLuint*);
+using PfnGlBindFramebuffer        = void (APIENTRY*)(GLenum, GLuint);
+using PfnGlGenRenderbuffers       = void (APIENTRY*)(GLsizei, GLuint*);
+using PfnGlDeleteRenderbuffers    = void (APIENTRY*)(GLsizei, const GLuint*);
+using PfnGlBindRenderbuffer       = void (APIENTRY*)(GLenum, GLuint);
+using PfnGlRenderbufferStorage    = void (APIENTRY*)(GLenum, GLenum, GLsizei, GLsizei);
+using PfnGlFramebufferRenderbuffer = void (APIENTRY*)(GLenum, GLenum, GLenum, GLuint);
+using PfnGlCheckFramebufferStatus = GLenum (APIENTRY*)(GLenum);
+using PfnGlBlitFramebuffer        = void (APIENTRY*)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+
+struct GlFboApi {
+    bool probed = false;
+    bool ok = false;
+    PfnGlGenFramebuffers genFbo = nullptr;
+    PfnGlDeleteFramebuffers delFbo = nullptr;
+    PfnGlBindFramebuffer bindFbo = nullptr;
+    PfnGlGenRenderbuffers genRb = nullptr;
+    PfnGlDeleteRenderbuffers delRb = nullptr;
+    PfnGlBindRenderbuffer bindRb = nullptr;
+    PfnGlRenderbufferStorage rbStorage = nullptr;
+    PfnGlFramebufferRenderbuffer fbRb = nullptr;
+    PfnGlCheckFramebufferStatus checkFbo = nullptr;
+    PfnGlBlitFramebuffer blitFbo = nullptr;
+};
+
+GlFboApi& FboApi() {
+    static GlFboApi api;
+    if (!api.probed) {
+        api.probed = true;
+        api.genFbo    = reinterpret_cast<PfnGlGenFramebuffers>(wglGetProcAddress("glGenFramebuffers"));
+        if (!api.genFbo) api.genFbo = reinterpret_cast<PfnGlGenFramebuffers>(wglGetProcAddress("glGenFramebuffersEXT"));
+        api.delFbo    = reinterpret_cast<PfnGlDeleteFramebuffers>(wglGetProcAddress("glDeleteFramebuffers"));
+        if (!api.delFbo) api.delFbo = reinterpret_cast<PfnGlDeleteFramebuffers>(wglGetProcAddress("glDeleteFramebuffersEXT"));
+        api.bindFbo   = reinterpret_cast<PfnGlBindFramebuffer>(wglGetProcAddress("glBindFramebuffer"));
+        if (!api.bindFbo) api.bindFbo = reinterpret_cast<PfnGlBindFramebuffer>(wglGetProcAddress("glBindFramebufferEXT"));
+        api.genRb     = reinterpret_cast<PfnGlGenRenderbuffers>(wglGetProcAddress("glGenRenderbuffers"));
+        if (!api.genRb) api.genRb = reinterpret_cast<PfnGlGenRenderbuffers>(wglGetProcAddress("glGenRenderbuffersEXT"));
+        api.delRb     = reinterpret_cast<PfnGlDeleteRenderbuffers>(wglGetProcAddress("glDeleteRenderbuffers"));
+        if (!api.delRb) api.delRb = reinterpret_cast<PfnGlDeleteRenderbuffers>(wglGetProcAddress("glDeleteRenderbuffersEXT"));
+        api.bindRb    = reinterpret_cast<PfnGlBindRenderbuffer>(wglGetProcAddress("glBindRenderbuffer"));
+        if (!api.bindRb) api.bindRb = reinterpret_cast<PfnGlBindRenderbuffer>(wglGetProcAddress("glBindRenderbufferEXT"));
+        api.rbStorage = reinterpret_cast<PfnGlRenderbufferStorage>(wglGetProcAddress("glRenderbufferStorage"));
+        if (!api.rbStorage) api.rbStorage = reinterpret_cast<PfnGlRenderbufferStorage>(wglGetProcAddress("glRenderbufferStorageEXT"));
+        api.fbRb      = reinterpret_cast<PfnGlFramebufferRenderbuffer>(wglGetProcAddress("glFramebufferRenderbuffer"));
+        if (!api.fbRb) api.fbRb = reinterpret_cast<PfnGlFramebufferRenderbuffer>(wglGetProcAddress("glFramebufferRenderbufferEXT"));
+        api.checkFbo  = reinterpret_cast<PfnGlCheckFramebufferStatus>(wglGetProcAddress("glCheckFramebufferStatus"));
+        if (!api.checkFbo) api.checkFbo = reinterpret_cast<PfnGlCheckFramebufferStatus>(wglGetProcAddress("glCheckFramebufferStatusEXT"));
+        api.blitFbo   = reinterpret_cast<PfnGlBlitFramebuffer>(wglGetProcAddress("glBlitFramebuffer"));
+        if (!api.blitFbo) api.blitFbo = reinterpret_cast<PfnGlBlitFramebuffer>(wglGetProcAddress("glBlitFramebufferEXT"));
+        api.ok = (api.genFbo && api.delFbo && api.bindFbo && api.genRb && api.delRb &&
+                  api.bindRb && api.rbStorage && api.fbRb && api.checkFbo && api.blitFbo);
+    }
+    return api;
+}
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kDeg2Rad = kPi / 180.0f;
@@ -225,43 +361,66 @@ bool BuildNode(GsNode& node,
     node.lods[3] = BuildBoundingProxy(lmin, lmax);
     return true;
 }
-
-// ----------------------------------------------------------------------------
-// GsModel (~OdGsModel)
-// ----------------------------------------------------------------------------
 struct GsViewContext;
 void InvalidateView(GsViewContext* ctx);
+void InvalidateViewExtents(GsViewContext* ctx);
 
 struct GsModel {
-    std::atomic<int> refCount{1};   // atomic: wrapper .NET co the tha ref tu finalizer thread
+    std::atomic<int> refCount{1}; 
+    mutable std::recursive_mutex mtx;
     int32_t renderType = GS_RENDER_MAIN;
-    int32_t renderModeOverride = GS_RM_NONE;   // setRenderModeOverride
+    int32_t renderModeOverride = GS_RM_NONE;   
     std::vector<std::unique_ptr<GsNode>> nodes;
     std::vector<GsViewContext*> views;
 
-    Vec3 extMin{0, 0, 0}, extMax{0, 0, 0};    // Vec3 (pack 1) dat truoc bool
+    Vec3 extMin{0, 0, 0}, extMax{0, 0, 0};    
     bool extentsValid = true;
     bool hasExtents = false;
-    bool selectable = true;          // setSelectable
-    bool viewExtentsCalc = true;     // setEnableViewExtentsCalculation
+    bool selectable = true;          
+    bool viewExtentsCalc = true;     
+    GsBatchBuffers batch;
+    GsBatchBuffers highlightBatch;
+
+    void NotifySelectionChanged() {
+        highlightBatch.Invalidate();
+        std::vector<GsViewContext*> snapshot;
+        {
+            std::lock_guard<std::recursive_mutex> lk(mtx);
+            snapshot = views;
+        }
+        for (auto* v : snapshot) InvalidateView(v);
+    }
 
     void AddRef() { ++refCount; }
     void Release() { if (--refCount <= 0) delete this; }
 
-    void NotifyViews() { for (auto* v : views) InvalidateView(v); }
+    void NotifyViews() {
+        std::vector<GsViewContext*> snapshot;
+        {
+            std::lock_guard<std::recursive_mutex> lk(mtx);
+            snapshot = views;
+        }
+        for (auto* v : snapshot) InvalidateViewExtents(v);
+    }
 
     void AttachView(GsViewContext* v) {
+        std::lock_guard<std::recursive_mutex> lk(mtx);
         if (std::find(views.begin(), views.end(), v) == views.end()) views.push_back(v);
     }
     void DetachView(GsViewContext* v) {
+        std::lock_guard<std::recursive_mutex> lk(mtx);
         views.erase(std::remove(views.begin(), views.end(), v), views.end());
     }
 
     GsNode* NodeAt(int32_t i) {
+        std::lock_guard<std::recursive_mutex> lk(mtx);
         return (i >= 0 && i < static_cast<int32_t>(nodes.size())) ? nodes[i].get() : nullptr;
     }
 
-    void InvalidateExtents() { extentsValid = false; }
+    void InvalidateExtents() {
+        std::lock_guard<std::recursive_mutex> lk(mtx);
+        extentsValid = false;
+    }
 
     void UnionExtents(const GsNode& n) {
         if (n.hidden) return;
@@ -270,6 +429,7 @@ struct GsModel {
     }
 
     bool GetExtents(Vec3& mn, Vec3& mx) {
+        std::lock_guard<std::recursive_mutex> lk(mtx);
         if (!extentsValid) {
             hasExtents = false;
             for (const auto& n : nodes) UnionExtents(*n);
@@ -281,25 +441,33 @@ struct GsModel {
     }
 
     int32_t Add(std::unique_ptr<GsNode> node) {
-        if (extentsValid) UnionExtents(*node);
-        nodes.push_back(std::move(node));
+        int32_t idx;
+        {
+            std::lock_guard<std::recursive_mutex> lk(mtx);
+            if (extentsValid) UnionExtents(*node);
+            nodes.push_back(std::move(node));
+            batch.Invalidate();
+            highlightBatch.Invalidate();
+            idx = static_cast<int32_t>(nodes.size()) - 1;
+        }
         NotifyViews();
-        return static_cast<int32_t>(nodes.size()) - 1;
+        return idx;
     }
 
     void Clear() {
-        nodes.clear();
-        hasExtents = false;
-        extentsValid = true;
+        {
+            std::lock_guard<std::recursive_mutex> lk(mtx);
+            nodes.clear();
+            hasExtents = false;
+            extentsValid = true;
+            batch.Invalidate();
+            highlightBatch.Invalidate();
+        }
         NotifyViews();
     }
 
     ~GsModel();
 };
-
-// ----------------------------------------------------------------------------
-// GsCamera (~OdGsViewImpl)
-// ----------------------------------------------------------------------------
 struct GsCamera {
     Vec3 position{0, 0, 0};
     Vec3 target{0, 0, 0};
@@ -307,11 +475,11 @@ struct GsCamera {
     float fieldW = 200.0f;
     float fieldH = 200.0f;
     float lensLength = kDefaultLensMm;
-    float frontClip = 1.0f;      // OdGsViewImpl: m_frontClipDist = 1
-    float backClip = 0.0f;       // OdGsViewImpl: m_backClipDist = 0
+    float frontClip = 1.0f;      
+    float backClip = 0.0f;       
     bool frontClipOn = false;
     bool backClipOn = false;
-    bool perspective = true;     // giu mac dinh phoi canh nhu ban MyCAD cu
+    bool perspective = true;     
 };
 
 struct GsBasis { Vec3 f, r, u; float dist; };
@@ -331,11 +499,11 @@ GsBasis CameraBasis(const GsCamera& c) {
     return b;
 }
 
-// calcFocalLength(lensLength, fieldWidth, fieldHeight) cua ODA
+
 inline float CalcFocalLength(float lensMm, float fieldW, float fieldH) {
     return lensMm / kFilmDiagonalMm * std::sqrt(fieldW * fieldW + fieldH * fieldH);
 }
-// focal = k * halfH khi fieldW = fieldH * aspect
+
 inline float FocalPerHalfHeight(float lensMm, float aspect) {
     return lensMm / kFilmDiagonalMm * 2.0f * std::sqrt(1.0f + aspect * aspect);
 }
@@ -367,16 +535,13 @@ void CameraFromYawPitch(GsCamera& c, float yawDeg, float pitchDeg) {
     c.up = r.cross(f).normalized();
 }
 
-// ----------------------------------------------------------------------------
-// GsViewContext = OdGsDevice + OdGsView
-// ----------------------------------------------------------------------------
 struct GsViewContext {
     HWND hwnd = nullptr;
     HDC hdc = nullptr;
     HGLRC hglrc = nullptr;
     int width = 800;
     int height = 600;
-    uint32_t background = 0x16181D;
+    uint32_t background = 0x212830;
     bool gridVisible = true;
     bool inRender = false;
 
@@ -393,29 +558,56 @@ struct GsViewContext {
     bool orbiting = false;
     bool panning = false;
     bool selecting = false;
-    bool selectionMode = false;
+    bool impliedWindow = false;
+    bool polySelecting = false;
+    bool selectionMode = true;   // Mac dinh AutoCAD: chuot trai chon doi tuong / quet chon
+    int32_t selectTool = GS_SELTOOL_AUTO;
     bool mouseInside = false;
     bool movedDuringPress = false;
     POINT pressMouse{0, 0};
     POINT selStart{0, 0};
     POINT selEnd{0, 0};
     POINT lastMouse{0, 0};
+    std::vector<POINT> selPoly;
 
     Vec3 cursorWorld{0, 0, 0};
-    int32_t snapType = 0; // 0=None, 1=Endpoint, 2=Midpoint
+    int32_t snapType = 0; 
     Vec3 snapWorld{0, 0, 0};
     POINT snapScreen{0, 0};
+    Vec3 cachedExtMin{0, 0, 0}, cachedExtMax{0, 0, 0};
+    bool cachedHasExtents = false;
+    bool cachedExtentsValid = false;
+
+    GLuint sceneFbo = 0;
+    GLuint sceneColorRb = 0;
+    GLuint sceneDepthRb = 0;
+    int fboW = 0;
+    int fboH = 0;
+    bool sceneDirty = true;
 };
 
 GsModel::~GsModel() {
     for (auto* v : views) {
-        if (v && v->mainModel == this) v->mainModel = nullptr;
-        if (v) v->extraModels.erase(std::remove(v->extraModels.begin(), v->extraModels.end(), this), v->extraModels.end());
+        if (v && v->mainModel == this) { v->mainModel = nullptr; v->cachedExtentsValid = false; }
+        if (v) {
+            v->extraModels.erase(std::remove(v->extraModels.begin(), v->extraModels.end(), this), v->extraModels.end());
+            v->cachedExtentsValid = false;
+        }
     }
 }
 
-void InvalidateView(GsViewContext* ctx) {
+void InvalidateOverlay(GsViewContext* ctx) {
     if (ctx && ctx->hwnd) InvalidateRect(ctx->hwnd, nullptr, FALSE);
+}
+
+void InvalidateView(GsViewContext* ctx) {
+    if (ctx) ctx->sceneDirty = true;
+    InvalidateOverlay(ctx);
+}
+
+void InvalidateViewExtents(GsViewContext* ctx) {
+    if (ctx) ctx->cachedExtentsValid = false;
+    InvalidateView(ctx);
 }
 
 void ViewSetMainModel(GsViewContext* ctx, GsModel* model) {
@@ -424,7 +616,7 @@ void ViewSetMainModel(GsViewContext* ctx, GsModel* model) {
     ctx->mainModel = model;
     if (model) { model->AddRef(); model->AttachView(ctx); }
     if (old) { old->DetachView(ctx); old->Release(); }
-    InvalidateView(ctx);
+    InvalidateViewExtents(ctx);
 }
 
 GsModel* EnsureMainModel(GsViewContext* ctx) {
@@ -437,6 +629,13 @@ GsModel* EnsureMainModel(GsViewContext* ctx) {
 }
 
 bool SceneExtents(GsViewContext* ctx, Vec3& mn, Vec3& mx) {
+    if (!ctx) return false;
+    if (ctx->cachedExtentsValid) {
+        if (!ctx->cachedHasExtents) return false;
+        mn = ctx->cachedExtMin;
+        mx = ctx->cachedExtMax;
+        return true;
+    }
     bool any = false;
     auto acc = [&](GsModel* m) {
         Vec3 a, b;
@@ -447,6 +646,12 @@ bool SceneExtents(GsViewContext* ctx, Vec3& mn, Vec3& mx) {
     };
     acc(ctx->mainModel);
     for (auto* m : ctx->extraModels) acc(m);
+    ctx->cachedHasExtents = any;
+    if (any) {
+        ctx->cachedExtMin = mn;
+        ctx->cachedExtMax = mx;
+    }
+    ctx->cachedExtentsValid = true;
     return any;
 }
 
@@ -641,19 +846,20 @@ const float kLodColors[4][3] = {
 void DrawGrid(GsViewContext* ctx) {
     if (!ctx->gridVisible) return;
     float g = GridHalfExtent(ctx);
-    float step = g / 10.0f;
+    float step = g / 20.0f;
     glDisable(GL_LIGHTING);
     glLineWidth(1.0f);
     glBegin(GL_LINES);
-    glColor3f(0.20f, 0.22f, 0.25f);
-    for (int i = -10; i <= 10; ++i) {
+    for (int i = -20; i <= 20; ++i) {
         if (i == 0) continue;
+        if (i % 5 == 0) glColor3f(0.22f, 0.27f, 0.33f);
+        else glColor3f(0.16f, 0.20f, 0.25f);
         float p = i * step;
         glVertex3f(-g, p, 0.0f); glVertex3f(g, p, 0.0f);
         glVertex3f(p, -g, 0.0f); glVertex3f(p, g, 0.0f);
     }
-    glColor3f(0.85f, 0.22f, 0.22f); glVertex3f(-g, 0.0f, 0.0f); glVertex3f(g, 0.0f, 0.0f);
-    glColor3f(0.22f, 0.78f, 0.30f); glVertex3f(0.0f, -g, 0.0f); glVertex3f(0.0f, g, 0.0f);
+    glColor3f(0.68f, 0.24f, 0.26f); glVertex3f(-g, 0.0f, 0.0f); glVertex3f(g, 0.0f, 0.0f);
+    glColor3f(0.24f, 0.65f, 0.32f); glVertex3f(0.0f, -g, 0.0f); glVertex3f(0.0f, g, 0.0f);
     glColor3f(0.25f, 0.55f, 0.98f); glVertex3f(0.0f, 0.0f, 0.0f); glVertex3f(0.0f, 0.0f, g * 0.6f);
     glEnd();
 }
@@ -776,9 +982,330 @@ GsDrawStyle StyleForModel(const GsViewContext* ctx, const GsModel* m) {
     return ds;
 }
 
+inline uint32_t PackRgba(float r, float g, float b, float a) {
+    uint32_t R = static_cast<uint32_t>(std::clamp(r, 0.0f, 1.0f) * 255.0f + 0.5f);
+    uint32_t G = static_cast<uint32_t>(std::clamp(g, 0.0f, 1.0f) * 255.0f + 0.5f);
+    uint32_t B = static_cast<uint32_t>(std::clamp(b, 0.0f, 1.0f) * 255.0f + 0.5f);
+    uint32_t A = static_cast<uint32_t>(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f);
+    return (A << 24) | (B << 16) | (G << 8) | R;
+}
+
+void BuildModelBatch(GsModel* model, const GsDrawStyle& ds) {
+    auto& b = model->batch;
+    if (!b.dirty && b.built && b.builtStyle == ds.style) return;
+    b.verts.clear();
+    b.norms.clear();
+    b.faceColors.clear();
+    b.edgeColors.clear();
+    b.tris.clear();
+    b.edges.clear();
+
+    size_t totalV = 0, totalT = 0, totalE = 0;
+    for (const auto& up : model->nodes) {
+        if (up->hidden) continue;
+        const GsMeshLevel& lvl = up->lods[0];
+        totalV += lvl.vertices.size();
+        totalT += lvl.triangles.size() * 3;
+        totalE += lvl.edges.size() * 2;
+    }
+    b.verts.reserve(totalV);
+    b.norms.reserve(totalV);
+    b.faceColors.reserve(totalV);
+    b.edgeColors.reserve(totalV);
+    b.tris.reserve(totalT);
+    b.edges.reserve(totalE);
+
+    const int st = ds.style;
+    const bool drawFaces = (st >= 2 && st != 7);
+    const float fa = (st == 8) ? 0.42f : 1.0f;
+
+    for (const auto& up : model->nodes) {
+        if (up->hidden) continue;
+        const GsMeshLevel& lvl = up->lods[0];
+        if (lvl.vertices.empty()) continue;
+        const uint32_t base = static_cast<uint32_t>(b.verts.size());
+        const Vec3 off = up->offset;
+
+        float fr = (st == 6) ? 0.62f : (st == 3 ? 0.32f : 0.28f);
+        float fg = (st == 6) ? 0.64f : (st == 3 ? 0.66f : 0.58f);
+        float fb = (st == 6) ? 0.68f : (st == 3 ? 0.92f : 0.88f);
+        float er = (st == 7) ? 0.95f : (st == 9 ? 0.60f : 0.85f);
+        float eg = (st == 7) ? 0.92f : (st == 9 ? 0.72f : 0.92f);
+        float eb = (st == 7) ? 0.78f : (st == 9 ? 0.86f : 1.0f);
+        if (up->hasColor) {
+            ColorRGB(up->color, fr, fg, fb);
+            er = fr; eg = fg; eb = fb;
+            if (drawFaces && !lvl.triangles.empty()) {
+                er += (1.0f - er) * 0.45f;
+                eg += (1.0f - eg) * 0.45f;
+                eb += (1.0f - eb) * 0.45f;
+            }
+        }
+        const uint32_t fc = PackRgba(fr, fg, fb, fa);
+        const uint32_t ec = PackRgba(er, eg, eb, 1.0f);
+
+        for (const auto& v : lvl.vertices) b.verts.push_back(v + off);
+        if (lvl.normals.size() == lvl.vertices.size()) {
+            b.norms.insert(b.norms.end(), lvl.normals.begin(), lvl.normals.end());
+        } else {
+            b.norms.insert(b.norms.end(), lvl.vertices.size(), Vec3(0, 0, 1));
+        }
+        b.faceColors.insert(b.faceColors.end(), lvl.vertices.size(), fc);
+        b.edgeColors.insert(b.edgeColors.end(), lvl.vertices.size(), ec);
+        for (const auto& t : lvl.triangles) {
+            b.tris.push_back(base + t.v0);
+            b.tris.push_back(base + t.v1);
+            b.tris.push_back(base + t.v2);
+        }
+        for (const auto& e : lvl.edges) {
+            b.edges.push_back(base + e.v0);
+            b.edges.push_back(base + e.v1);
+        }
+    }
+
+    b.built = true;
+    b.dirty = false;
+    b.builtStyle = ds.style;
+    b.vboUploaded = false;
+}
+
+void UploadBatchVbos(GsBatchBuffers& b) {
+    if (b.vboUploaded || b.verts.empty()) return;
+    auto& api = VboApi();
+    if (!api.ok) return;
+
+    auto upload = [&](GLuint& id, GLenum target, const void* ptr, ptrdiff_t bytes) {
+        if (!ptr || bytes <= 0) return;
+        if (!id) api.gen(1, &id);
+        api.bind(target, id);
+        api.data(target, bytes, ptr, kGlStaticDraw);
+    };
+
+    upload(b.vboVerts,      kGlArrayBuffer, b.verts.data(),      static_cast<ptrdiff_t>(b.verts.size() * sizeof(Vec3)));
+    upload(b.vboNorms,      kGlArrayBuffer, b.norms.data(),      static_cast<ptrdiff_t>(b.norms.size() * sizeof(Vec3)));
+    upload(b.vboFaceColors, kGlArrayBuffer, b.faceColors.data(), static_cast<ptrdiff_t>(b.faceColors.size() * sizeof(uint32_t)));
+    upload(b.vboEdgeColors, kGlArrayBuffer, b.edgeColors.data(), static_cast<ptrdiff_t>(b.edgeColors.size() * sizeof(uint32_t)));
+    upload(b.vboTris,       kGlElementArrayBuffer, b.tris.data(),  static_cast<ptrdiff_t>(b.tris.size() * sizeof(uint32_t)));
+    upload(b.vboEdges,      kGlElementArrayBuffer, b.edges.data(), static_cast<ptrdiff_t>(b.edges.size() * sizeof(uint32_t)));
+    api.bind(kGlArrayBuffer, 0);
+    api.bind(kGlElementArrayBuffer, 0);
+    b.vboUploaded = true;
+}
+
+void DrawBatchedModel(GsViewContext* ctx, GsModel* model, const GsDrawStyle& ds) {
+    BuildModelBatch(model, ds);
+    auto& b = model->batch;
+    if (b.verts.empty()) return;
+    UploadBatchVbos(b);
+
+    const int st = ds.style;
+    const bool drawFaces = (st >= 2 && st != 7) && !b.tris.empty();
+    const bool drawEdges = (st != 4) && !b.edges.empty();
+    auto& api = VboApi();
+    const bool useVbo = api.ok && b.vboUploaded && b.vboVerts != 0;
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    if (useVbo) {
+        api.bind(kGlArrayBuffer, b.vboVerts);
+        glVertexPointer(3, GL_FLOAT, sizeof(Vec3), nullptr);
+    } else {
+        glVertexPointer(3, GL_FLOAT, sizeof(Vec3), b.verts.data());
+    }
+
+    if (drawFaces) {
+        if (st == 2) {
+            glDisable(GL_LIGHTING);
+            float r, g, bl; ColorRGB(ctx->background, r, g, bl);
+            glColor4f(r, g, bl, 1.0f);
+        } else {
+            glEnable(GL_LIGHTING);
+            glEnable(GL_LIGHT0);
+            glEnable(GL_COLOR_MATERIAL);
+            float specOff[] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            float specOn[] = { 0.7f, 0.7f, 0.7f, 1.0f };
+            glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, st == 9 ? specOn : specOff);
+            glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, st == 9 ? 48.0f : 0.0f);
+            if (st == 8) {
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(GL_FALSE);
+            }
+            glEnableClientState(GL_COLOR_ARRAY);
+            if (useVbo && b.vboFaceColors) {
+                api.bind(kGlArrayBuffer, b.vboFaceColors);
+                glColorPointer(4, GL_UNSIGNED_BYTE, 0, nullptr);
+            } else {
+                glColorPointer(4, GL_UNSIGNED_BYTE, 0, b.faceColors.data());
+            }
+        }
+        glEnableClientState(GL_NORMAL_ARRAY);
+        if (useVbo && b.vboNorms) {
+            api.bind(kGlArrayBuffer, b.vboNorms);
+            glNormalPointer(GL_FLOAT, sizeof(Vec3), nullptr);
+        } else {
+            glNormalPointer(GL_FLOAT, sizeof(Vec3), b.norms.data());
+        }
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.0f, 1.0f);
+        if (useVbo && b.vboTris) {
+            api.bind(kGlElementArrayBuffer, b.vboTris);
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.tris.size()), GL_UNSIGNED_INT, nullptr);
+            api.bind(kGlElementArrayBuffer, 0);
+        } else {
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.tris.size()), GL_UNSIGNED_INT, b.tris.data());
+        }
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        if (st != 2) glDisableClientState(GL_COLOR_ARRAY);
+        if (st == 8) { glDepthMask(GL_TRUE); glDisable(GL_BLEND); }
+        glDisable(GL_LIGHTING);
+    }
+
+    if (drawEdges) {
+        if (useVbo) {
+            api.bind(kGlArrayBuffer, b.vboVerts);
+            glVertexPointer(3, GL_FLOAT, sizeof(Vec3), nullptr);
+        }
+        glEnableClientState(GL_COLOR_ARRAY);
+        if (useVbo && b.vboEdgeColors) {
+            api.bind(kGlArrayBuffer, b.vboEdgeColors);
+            glColorPointer(4, GL_UNSIGNED_BYTE, 0, nullptr);
+        } else {
+            glColorPointer(4, GL_UNSIGNED_BYTE, 0, b.edgeColors.data());
+        }
+        glLineWidth(st == 7 ? 1.5f : 1.1f);
+        if (useVbo && b.vboEdges) {
+            api.bind(kGlElementArrayBuffer, b.vboEdges);
+            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, nullptr);
+            api.bind(kGlElementArrayBuffer, 0);
+        } else {
+            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, b.edges.data());
+        }
+        glDisableClientState(GL_COLOR_ARRAY);
+    }
+
+    if (useVbo) api.bind(kGlArrayBuffer, 0);
+    glDisableClientState(GL_VERTEX_ARRAY);
+}
+
+void DrawBatchedHighlight(GsViewContext* ctx, GsModel* model, const GsDrawStyle& ds) {
+    auto& b = model->highlightBatch;
+    if (b.dirty || !b.built) {
+        b.verts.clear();
+        b.norms.clear();
+        b.tris.clear();
+        b.edges.clear();
+        for (const auto& up : model->nodes) {
+            if (up->hidden || !up->highlighted) continue;
+            const GsMeshLevel& lvl = up->lods[0];
+            if (lvl.vertices.empty()) continue;
+            const uint32_t base = static_cast<uint32_t>(b.verts.size());
+            const Vec3 off = up->offset;
+            for (const auto& v : lvl.vertices) b.verts.push_back(v + off);
+            if (lvl.normals.size() == lvl.vertices.size())
+                b.norms.insert(b.norms.end(), lvl.normals.begin(), lvl.normals.end());
+            else
+                b.norms.insert(b.norms.end(), lvl.vertices.size(), Vec3(0, 0, 1));
+            for (const auto& t : lvl.triangles) {
+                b.tris.push_back(base + t.v0);
+                b.tris.push_back(base + t.v1);
+                b.tris.push_back(base + t.v2);
+            }
+            for (const auto& e : lvl.edges) {
+                b.edges.push_back(base + e.v0);
+                b.edges.push_back(base + e.v1);
+            }
+        }
+        b.built = true;
+        b.dirty = false;
+        b.vboUploaded = false;
+    }
+
+    if (b.verts.empty()) return;
+    UploadBatchVbos(b);
+    auto& api = VboApi();
+    const bool useVbo = api.ok && b.vboUploaded && b.vboVerts != 0;
+    const int st = ds.style;
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    if (useVbo) {
+        api.bind(kGlArrayBuffer, b.vboVerts);
+        glVertexPointer(3, GL_FLOAT, sizeof(Vec3), nullptr);
+    } else {
+        glVertexPointer(3, GL_FLOAT, sizeof(Vec3), b.verts.data());
+    }
+
+    if (st >= 2 && st != 7 && !b.tris.empty()) {
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+        glEnable(GL_COLOR_MATERIAL);
+        glColor4f(0.15f, 0.75f, 1.0f, 1.0f);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        if (useVbo && b.vboNorms) {
+            api.bind(kGlArrayBuffer, b.vboNorms);
+            glNormalPointer(GL_FLOAT, sizeof(Vec3), nullptr);
+        } else {
+            glNormalPointer(GL_FLOAT, sizeof(Vec3), b.norms.data());
+        }
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-1.0f, -1.0f);
+        if (useVbo && b.vboTris) {
+            api.bind(kGlElementArrayBuffer, b.vboTris);
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.tris.size()), GL_UNSIGNED_INT, nullptr);
+            api.bind(kGlElementArrayBuffer, 0);
+        } else {
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.tris.size()), GL_UNSIGNED_INT, b.tris.data());
+        }
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        glDisable(GL_LIGHTING);
+    }
+
+    if (!b.edges.empty()) {
+        if (useVbo) {
+            api.bind(kGlArrayBuffer, b.vboVerts);
+            glVertexPointer(3, GL_FLOAT, sizeof(Vec3), nullptr);
+        }
+        glColor3f(0.25f, 0.88f, 1.0f);
+        glLineWidth(2.2f);
+        if (useVbo && b.vboEdges) {
+            api.bind(kGlElementArrayBuffer, b.vboEdges);
+            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, nullptr);
+            api.bind(kGlElementArrayBuffer, 0);
+        } else {
+            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, b.edges.data());
+        }
+    }
+
+    if (useVbo) api.bind(kGlArrayBuffer, 0);
+    glDisableClientState(GL_VERTEX_ARRAY);
+}
+
 void DrawModel(GsViewContext* ctx, GsModel* model, const GsFrame& fr) {
     if (!model) return;
+    std::lock_guard<std::recursive_mutex> lk(model->mtx);
+    const size_t n = model->nodes.size();
+    if (n == 0) {
+        model->hasExtents = false;
+        model->extentsValid = true;
+        return;
+    }
+
     GsDrawStyle ds = StyleForModel(ctx, model);
+    const bool rebuildExtents = !model->extentsValid;
+    if (rebuildExtents) {
+        model->hasExtents = false;
+        for (const auto& up : model->nodes) model->UnionExtents(*up);
+        model->extentsValid = true;
+    }
+
+    if (n >= 64 && !ds.forceHighlight && !ctx->lodDebugColors) {
+        DrawBatchedModel(ctx, model, ds);
+        DrawBatchedHighlight(ctx, model, ds);
+        ctx->lodCounts[0] += static_cast<int32_t>(n);
+        return;
+    }
+
     for (const auto& up : model->nodes) {
         int lod = SelectLod(ctx, fr, *up);
         if (lod >= 0) DrawNode(ctx, *up, lod, ds);
@@ -808,6 +1335,12 @@ void DrawOverlay2D(GsViewContext* ctx, const GsFrame& fr) {
         glColor3f(0.95f, 0.28f, 0.28f); glVertex2f(ux, uy); glVertex2f(xx, xy);
         glColor3f(0.28f, 0.90f, 0.38f); glVertex2f(ux, uy); glVertex2f(yx, yy);
         glColor3f(0.28f, 0.58f, 0.98f); glVertex2f(ux, uy); glVertex2f(zx, zy);
+        glEnd();
+        glLineWidth(1.0f);
+        glColor3f(0.82f, 0.86f, 0.92f);
+        glBegin(GL_LINE_LOOP);
+        glVertex2f(ux - 3.0f, uy - 3.0f); glVertex2f(ux + 3.0f, uy - 3.0f);
+        glVertex2f(ux + 3.0f, uy + 3.0f); glVertex2f(ux - 3.0f, uy + 3.0f);
         glEnd();
     }
 
@@ -841,10 +1374,11 @@ void DrawOverlay2D(GsViewContext* ctx, const GsFrame& fr) {
         }
     }
 
-    if (ctx->selecting) {
+    if (ctx->selecting || ctx->impliedWindow) {
         float x0 = static_cast<float>(ctx->selStart.x), y0 = static_cast<float>(ctx->selStart.y);
         float x1 = static_cast<float>(ctx->selEnd.x),   y1 = static_cast<float>(ctx->selEnd.y);
-        bool crossing = (x1 < x0);
+        bool crossing = (ctx->selectTool == GS_SELTOOL_CROSSING) ||
+                        (ctx->selectTool != GS_SELTOOL_WINDOW && x1 < x0);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         if (crossing) glColor4f(0.15f, 0.78f, 0.35f, 0.22f);
@@ -865,6 +1399,40 @@ void DrawOverlay2D(GsViewContext* ctx, const GsFrame& fr) {
         glVertex2f(x0, y0); glVertex2f(x1, y0); glVertex2f(x1, y1); glVertex2f(x0, y1);
         glEnd();
         if (crossing) glDisable(GL_LINE_STIPPLE);
+    }
+
+    if (ctx->polySelecting && !ctx->selPoly.empty()) {
+        bool isFence = (ctx->selectTool == GS_SELTOOL_FENCE);
+        bool isCrossingPoly = (ctx->selectTool == GS_SELTOOL_CPOLY) ||
+                              ((ctx->selectTool == GS_SELTOOL_LASSO || ctx->selectTool == GS_SELTOOL_AUTO) &&
+                               ctx->lastMouse.x < ctx->selPoly.front().x);
+        if (isFence) {
+            glEnable(GL_LINE_STIPPLE);
+            glLineStipple(2, 0xCCCC);
+            glColor3f(1.0f, 0.85f, 0.25f);
+            glLineWidth(1.8f);
+            glBegin(GL_LINE_STRIP);
+            for (const auto& pt : ctx->selPoly)
+                glVertex2f(static_cast<float>(pt.x), static_cast<float>(pt.y));
+            glVertex2f(static_cast<float>(ctx->lastMouse.x), static_cast<float>(ctx->lastMouse.y));
+            glEnd();
+            glDisable(GL_LINE_STIPPLE);
+        } else {
+            if (isCrossingPoly) {
+                glEnable(GL_LINE_STIPPLE);
+                glLineStipple(2, 0xAAAA);
+                glColor3f(0.25f, 0.90f, 0.45f);
+            } else {
+                glColor3f(0.30f, 0.68f, 1.0f);
+            }
+            glLineWidth(1.6f);
+            glBegin(GL_LINE_LOOP);
+            for (const auto& pt : ctx->selPoly)
+                glVertex2f(static_cast<float>(pt.x), static_cast<float>(pt.y));
+            glVertex2f(static_cast<float>(ctx->lastMouse.x), static_cast<float>(ctx->lastMouse.y));
+            glEnd();
+            if (isCrossingPoly) glDisable(GL_LINE_STIPPLE);
+        }
     }
     glEnable(GL_DEPTH_TEST);
 }
@@ -887,52 +1455,105 @@ const RenderPass kRenderPasses[] = {
     { GS_RENDER_DIRECT_TOPMOST,      false, false, false },  // tren cung tat ca
 };
 
+bool EnsureSceneFbo(GsViewContext* ctx, int w, int h) {
+    auto& fbo = FboApi();
+    if (!fbo.ok || w <= 0 || h <= 0) return false;
+    if (ctx->sceneFbo && ctx->fboW == w && ctx->fboH == h) return true;
+
+    if (!ctx->sceneFbo) fbo.genFbo(1, &ctx->sceneFbo);
+    if (!ctx->sceneColorRb) fbo.genRb(1, &ctx->sceneColorRb);
+    if (!ctx->sceneDepthRb) fbo.genRb(1, &ctx->sceneDepthRb);
+
+    fbo.bindRb(kGlRenderbuffer, ctx->sceneColorRb);
+    fbo.rbStorage(kGlRenderbuffer, kGlRgba8, w, h);
+    fbo.bindRb(kGlRenderbuffer, ctx->sceneDepthRb);
+    fbo.rbStorage(kGlRenderbuffer, kGlDepthComponent24, w, h);
+    fbo.bindRb(kGlRenderbuffer, 0);
+
+    fbo.bindFbo(kGlFramebuffer, ctx->sceneFbo);
+    fbo.fbRb(kGlFramebuffer, kGlColorAttachment0, kGlRenderbuffer, ctx->sceneColorRb);
+    fbo.fbRb(kGlFramebuffer, kGlDepthAttachment, kGlRenderbuffer, ctx->sceneDepthRb);
+    bool complete = (fbo.checkFbo(kGlFramebuffer) == kGlFramebufferComplete);
+    fbo.bindFbo(kGlFramebuffer, 0);
+
+    if (!complete) return false;
+    ctx->fboW = w;
+    ctx->fboH = h;
+    ctx->sceneDirty = true;
+    return true;
+}
+
 void RenderContext(GsViewContext* ctx) {
     if (!ctx || !ctx->hdc || !ctx->hglrc || ctx->inRender) return;
     ctx->inRender = true;
     wglMakeCurrent(ctx->hdc, ctx->hglrc);
 
     GsFrame fr = ComputeFrame(ctx);
-    glViewport(0, 0, fr.w, fr.h);
-    float br, bg, bb; ColorRGB(ctx->background, br, bg, bb);
-    glClearColor(br, bg, bb, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
+    auto& fbo = FboApi();
+    const bool hasFbo = EnsureSceneFbo(ctx, fr.w, fr.h);
 
-    glMatrixMode(GL_PROJECTION);
-    glLoadMatrixf(fr.projection.m);
-    glMatrixMode(GL_MODELVIEW);
+    if (!hasFbo || ctx->sceneDirty) {
+        if (hasFbo) fbo.bindFbo(kGlFramebuffer, ctx->sceneFbo);
+        glViewport(0, 0, fr.w, fr.h);
+        float br, bg, bb; ColorRGB(ctx->background, br, bg, bb);
+        glClearColor(br, bg, bb, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
 
-    glLoadIdentity();   // den trong he Eye (headlight)
-    {
-        float lightPos[] = { 0.35f, 0.55f, 1.0f, 0.0f };
-        float ambient[] = { 0.35f, 0.38f, 0.42f, 1.0f };
-        float diffuse[] = { 0.85f, 0.85f, 0.85f, 1.0f };
-        glLightfv(GL_LIGHT0, GL_POSITION, lightPos);
-        glLightfv(GL_LIGHT0, GL_AMBIENT, ambient);
-        glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
+        glMatrixMode(GL_PROJECTION);
+        glLoadMatrixf(fr.projection.m);
+        glMatrixMode(GL_MODELVIEW);
+
+        glLoadIdentity();   // den trong he Eye (headlight)
+        {
+            float lightPos[] = { 0.35f, 0.55f, 1.0f, 0.0f };
+            float ambient[] = { 0.35f, 0.38f, 0.42f, 1.0f };
+            float diffuse[] = { 0.85f, 0.85f, 0.85f, 1.0f };
+            glLightfv(GL_LIGHT0, GL_POSITION, lightPos);
+            glLightfv(GL_LIGHT0, GL_AMBIENT, ambient);
+            glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
+        }
+        glLoadMatrixf(fr.viewing.m);
+
+        if (ctx->mainModel && ctx->mainModel->nodes.size() < 64)
+            ComputeLodStats(ctx, fr);
+        else
+            ctx->lodCounts[0] = ctx->lodCounts[1] = ctx->lodCounts[2] = ctx->lodCounts[3] = 0;
+
+        std::vector<GsModel*> models;
+        if (ctx->mainModel) models.push_back(ctx->mainModel);
+        for (auto* m : ctx->extraModels) if (m) models.push_back(m);
+
+        for (const auto& pass : kRenderPasses) {
+            bool any = false;
+            for (auto* m : models) if (m->renderType == pass.type) { any = true; break; }
+            bool grid = (pass.type == GS_RENDER_USER_BG3);
+            if (!any && !grid) continue;
+            if (any && pass.clearBefore) glClear(GL_DEPTH_BUFFER_BIT);
+            if (pass.depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+            if (grid) DrawGrid(ctx);
+            for (auto* m : models) if (m->renderType == pass.type) DrawModel(ctx, m, fr);
+            if (any && pass.clearAfter) glClear(GL_DEPTH_BUFFER_BIT);
+        }
+        glEnable(GL_DEPTH_TEST);
+
+        // Dam bao view extents cache luon san sang O(1) sau moi lan render
+        Vec3 smn, smx;
+        SceneExtents(ctx, smn, smx);
+        if (hasFbo) {
+            fbo.bindFbo(kGlFramebuffer, 0);
+            ctx->sceneDirty = false;
+        }
     }
-    glLoadMatrixf(fr.viewing.m);
 
-    ComputeLodStats(ctx, fr);
-
-    std::vector<GsModel*> models;
-    if (ctx->mainModel) models.push_back(ctx->mainModel);
-    for (auto* m : ctx->extraModels) if (m) models.push_back(m);
-
-    for (const auto& pass : kRenderPasses) {
-        bool any = false;
-        for (auto* m : models) if (m->renderType == pass.type) { any = true; break; }
-        bool grid = (pass.type == GS_RENDER_USER_BG3);
-        if (!any && !grid) continue;
-        if (any && pass.clearBefore) glClear(GL_DEPTH_BUFFER_BIT);
-        if (pass.depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-        if (grid) DrawGrid(ctx);
-        for (auto* m : models) if (m->renderType == pass.type) DrawModel(ctx, m, fr);
-        if (any && pass.clearAfter) glClear(GL_DEPTH_BUFFER_BIT);
+    if (hasFbo) {
+        fbo.bindFbo(kGlReadFramebuffer, ctx->sceneFbo);
+        fbo.bindFbo(kGlDrawFramebuffer, 0);
+        fbo.blitFbo(0, 0, fr.w, fr.h, 0, 0, fr.w, fr.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        fbo.bindFbo(kGlFramebuffer, 0);
+        glViewport(0, 0, fr.w, fr.h);
     }
-    glEnable(GL_DEPTH_TEST);
 
     DrawOverlay2D(ctx, fr);
     SwapBuffers(ctx->hdc);
@@ -1267,14 +1888,38 @@ std::vector<P2> ToPoints(const int32_t* xy, int32_t n) {
     return pts;
 }
 
-int32_t SelectAndHighlight(GsViewContext* ctx, const std::vector<P2>& pts, int32_t mode, bool append) {
+int32_t SelectAndHighlight(GsViewContext* ctx, const std::vector<P2>& pts, int32_t mode, bool append, bool remove = false) {
     GsModel* model = ctx->mainModel;
     if (!model) return 0;
     std::vector<int32_t> hits = CollectSelection(ctx, pts, mode);
-    if (!append) for (auto& n : model->nodes) n->highlighted = false;
-    for (int32_t i : hits) model->nodes[i]->highlighted = true;
-    model->NotifyViews();
+    if (remove) {
+        for (int32_t i : hits) model->nodes[i]->highlighted = false;
+    } else {
+        if (!append) for (auto& n : model->nodes) n->highlighted = false;
+        for (int32_t i : hits) model->nodes[i]->highlighted = true;
+    }
+    model->NotifySelectionChanged();
     return static_cast<int32_t>(hits.size());
+}
+
+void FinishPolySelection(GsViewContext* ctx, bool remove) {
+    if (!ctx || !ctx->polySelecting) return;
+    std::vector<P2> pts;
+    pts.reserve(ctx->selPoly.size());
+    for (const auto& pt : ctx->selPoly)
+        pts.push_back({ static_cast<float>(pt.x), static_cast<float>(pt.y) });
+    int32_t mode = GS_SELECT_WPOLY;
+    if (ctx->selectTool == GS_SELTOOL_FENCE) mode = GS_SELECT_FENCE;
+    else if (ctx->selectTool == GS_SELTOOL_CPOLY) mode = GS_SELECT_CPOLY;
+    else if (ctx->selectTool == GS_SELTOOL_LASSO || ctx->selectTool == GS_SELTOOL_AUTO) {
+        mode = (!ctx->selPoly.empty() && ctx->selPoly.back().x < ctx->selPoly.front().x)
+            ? GS_SELECT_CPOLY : GS_SELECT_WPOLY;
+    }
+    ctx->polySelecting = false;
+    ctx->selPoly.clear();
+    if ((mode == GS_SELECT_FENCE && pts.size() >= 2) || pts.size() >= 3) {
+        SelectAndHighlight(ctx, pts, mode, true, remove);
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -1290,7 +1935,14 @@ void UpdateCursorAndSnap(GsViewContext* ctx, int mx, int my) {
 
     ctx->snapType = 0;
     if (!ctx->mainModel || !ctx->mainModel->selectable) return;
+    const size_t nodeCount = ctx->mainModel->nodes.size();
+    if (nodeCount == 0) return;
+
+    // Tranh treo chuot khi mo canh lon (nhieu node hoac nhieu canh trong it mesh)
+    if (nodeCount > 1000 || ctx->mainModel->batch.edges.size() > 8000) return;
+
     float best = kOsnapAperturePx * kOsnapAperturePx;
+    int checkedVerts = 0;
 
     auto consider = [&](const Vec3& p, int type) {
         float sx, sy;
@@ -1315,7 +1967,9 @@ void UpdateCursorAndSnap(GsViewContext* ctx, int mx, int my) {
             consider(p0, 1);
             consider(p1, 1);
             consider((p0 + p1) * 0.5f, 2);
+            if (++checkedVerts > 1024) break;
         }
+        if (checkedVerts > 1024) break;
     }
     if (ctx->snapType != 0) ctx->cursorWorld = ctx->snapWorld;
 }
@@ -1449,13 +2103,66 @@ LRESULT CALLBACK GsViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 ctx->pressMouse.y = static_cast<short>(HIWORD(lParam));
                 ctx->lastMouse = ctx->pressMouse;
                 ctx->movedDuringPress = false;
-                if (ctx->selectionMode || (wParam & MK_SHIFT)) {
+
+                bool shift = (wParam & MK_SHIFT) != 0;
+                bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+
+                if (ctx->selectTool == GS_SELTOOL_ORBIT || (!ctx->selectionMode && !shift)) {
+                    ctx->orbiting = true;
+                } else if (ctx->impliedWindow) {
+                    std::vector<P2> pts = {
+                        P2{ static_cast<float>(ctx->selStart.x), static_cast<float>(ctx->selStart.y) },
+                        P2{ static_cast<float>(ctx->pressMouse.x), static_cast<float>(ctx->pressMouse.y) }
+                    };
+                    int32_t mode = (ctx->selectTool == GS_SELTOOL_WINDOW) ? GS_SELECT_WINDOW
+                                 : (ctx->selectTool == GS_SELTOOL_CROSSING) ? GS_SELECT_CROSSING
+                                 : GS_SELECT_AUTO;
+                    ctx->impliedWindow = false;
+                    ReleaseCapture();
+                    SelectAndHighlight(ctx, pts, mode, true, shift);
+                    InvalidateView(ctx);
+                } else if (ctx->selectTool == GS_SELTOOL_WPOLY ||
+                           ctx->selectTool == GS_SELTOOL_CPOLY ||
+                           ctx->selectTool == GS_SELTOOL_FENCE) {
+                    ctx->polySelecting = true;
+                    ctx->selPoly.push_back(ctx->pressMouse);
+                    ReleaseCapture();
+                    InvalidateView(ctx);
+                } else if (ctx->selectTool == GS_SELTOOL_LASSO || alt) {
+                    ctx->polySelecting = true;
+                    ctx->selPoly.clear();
+                    ctx->selPoly.push_back(ctx->pressMouse);
+                } else {
                     ctx->selecting = true;
                     ctx->selStart = ctx->lastMouse;
                     ctx->selEnd = ctx->lastMouse;
+                }
+            }
+            return 0;
+        case WM_RBUTTONDOWN:
+            if (ctx) {
+                SetFocus(hwnd);
+                ctx->pressMouse.x = static_cast<short>(LOWORD(lParam));
+                ctx->pressMouse.y = static_cast<short>(HIWORD(lParam));
+                ctx->lastMouse = ctx->pressMouse;
+                ctx->movedDuringPress = false;
+                if (ctx->polySelecting) {
+                    FinishPolySelection(ctx, (wParam & MK_SHIFT) != 0);
+                    InvalidateView(ctx);
+                } else if (ctx->impliedWindow) {
+                    ctx->impliedWindow = false;
+                    InvalidateView(ctx);
                 } else {
+                    SetCapture(hwnd);
                     ctx->orbiting = true;
                 }
+            }
+            return 0;
+        case WM_RBUTTONUP:
+            if (ctx && ctx->orbiting) {
+                ctx->orbiting = false;
+                ReleaseCapture();
+                InvalidateView(ctx);
             }
             return 0;
         case WM_MBUTTONDOWN:
@@ -1486,9 +2193,15 @@ LRESULT CALLBACK GsViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                     ctx->movedDuringPress = true;
                 ctx->lastMouse.x = mx;
                 ctx->lastMouse.y = my;
-                if (ctx->selecting) {
+                if (ctx->selecting || ctx->impliedWindow) {
                     ctx->selEnd.x = mx;
                     ctx->selEnd.y = my;
+                } else if (ctx->polySelecting &&
+                           (ctx->selectTool == GS_SELTOOL_LASSO || (GetKeyState(VK_MENU) & 0x8000))) {
+                    if (!ctx->selPoly.empty()) {
+                        int lx = mx - ctx->selPoly.back().x, ly = my - ctx->selPoly.back().y;
+                        if (lx * lx + ly * ly >= 36) ctx->selPoly.push_back(POINT{mx, my});
+                    }
                 } else if (ctx->orbiting) {
                     float yaw, pitch;
                     CameraToYawPitch(ctx->cam, yaw, pitch);
@@ -1496,35 +2209,76 @@ LRESULT CALLBACK GsViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 } else if (ctx->panning) {
                     PanPixels(ctx, dx, dy);
                 }
-                if (!ctx->orbiting && !ctx->panning) UpdateCursorAndSnap(ctx, mx, my);
-                InvalidateView(ctx);
+                if (!ctx->orbiting && !ctx->panning) {
+                    UpdateCursorAndSnap(ctx, mx, my);
+                    InvalidateOverlay(ctx);
+                } else {
+                    InvalidateView(ctx);
+                }
             }
             return 0;
         case WM_MOUSELEAVE:
             if (ctx) {
                 ctx->mouseInside = false;
                 ctx->snapType = 0;
-                InvalidateView(ctx);
+                InvalidateOverlay(ctx);
             }
             return 0;
         case WM_LBUTTONUP:
-            if (ctx && (ctx->orbiting || ctx->selecting)) {
+            if (ctx && (ctx->orbiting || ctx->selecting || ctx->polySelecting)) {
                 bool wasClick = !ctx->movedDuringPress;
                 bool wasSelecting = ctx->selecting;
+                bool wasLasso = ctx->polySelecting &&
+                    (ctx->selectTool == GS_SELTOOL_LASSO || (GetKeyState(VK_MENU) & 0x8000));
                 ctx->orbiting = false;
                 ctx->selecting = false;
                 ReleaseCapture();
-                bool append = (wParam & MK_CONTROL) != 0;
+                bool shift = (wParam & MK_SHIFT) != 0;
                 float ux = static_cast<short>(LOWORD(lParam)), uy = static_cast<short>(HIWORD(lParam));
-                if (wasClick) {
-                    SelectAndHighlight(ctx, { P2{ux, uy} }, GS_SELECT_POINT, append);
+                if (wasLasso) {
+                    FinishPolySelection(ctx, shift);
+                } else if (wasClick && wasSelecting) {
+                    int32_t hit = PickNodeAt(ctx, ux, uy);
+                    if (hit >= 0) {
+                        SelectAndHighlight(ctx, { P2{ux, uy} }, GS_SELECT_POINT, true, shift);
+                    } else {
+                        ctx->impliedWindow = true;
+                        ctx->selStart = ctx->pressMouse;
+                        ctx->selEnd = ctx->pressMouse;
+                    }
                 } else if (wasSelecting) {
                     std::vector<P2> pts = { P2{ static_cast<float>(ctx->selStart.x), static_cast<float>(ctx->selStart.y) }, P2{ ux, uy } };
-                    SelectAndHighlight(ctx, pts, GS_SELECT_AUTO, append);
+                    int32_t mode = (ctx->selectTool == GS_SELTOOL_WINDOW) ? GS_SELECT_WINDOW
+                                 : (ctx->selectTool == GS_SELTOOL_CROSSING) ? GS_SELECT_CROSSING
+                                 : GS_SELECT_AUTO;
+                    SelectAndHighlight(ctx, pts, mode, true, shift);
                 }
                 InvalidateView(ctx);
             }
             return 0;
+        case WM_KEYDOWN:
+            if (ctx) {
+                if (wParam == VK_ESCAPE) {
+                    ctx->selecting = false;
+                    ctx->impliedWindow = false;
+                    ctx->polySelecting = false;
+                    ctx->selPoly.clear();
+                    ctx->selectTool = GS_SELTOOL_AUTO;
+                    gs_view_clear_selection(ctx);
+                    InvalidateView(ctx);
+                    return 0;
+                }
+                if (wParam == VK_RETURN && ctx->polySelecting) {
+                    FinishPolySelection(ctx, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+                    InvalidateView(ctx);
+                    return 0;
+                }
+                if (wParam == 'A' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                    gs_view_select_all(ctx);
+                    return 0;
+                }
+            }
+            break;
         case WM_MBUTTONUP:
             if (ctx && (ctx->panning || ctx->orbiting)) {
                 ctx->panning = false;
@@ -1631,6 +2385,15 @@ CAD_API void gs_view_destroy(void* raw) {
 
     if (ctx->hwnd) SetWindowLongPtrW(ctx->hwnd, GWLP_USERDATA, 0);
     if (ctx->hglrc) {
+        if (ctx->hdc && (ctx->sceneFbo || ctx->sceneColorRb || ctx->sceneDepthRb)) {
+            wglMakeCurrent(ctx->hdc, ctx->hglrc);
+            auto& fbo = FboApi();
+            if (fbo.ok) {
+                if (ctx->sceneFbo) fbo.delFbo(1, &ctx->sceneFbo);
+                if (ctx->sceneColorRb) fbo.delRb(1, &ctx->sceneColorRb);
+                if (ctx->sceneDepthRb) fbo.delRb(1, &ctx->sceneDepthRb);
+            }
+        }
         if (wglGetCurrentContext() == ctx->hglrc) wglMakeCurrent(nullptr, nullptr);
         wglDeleteContext(ctx->hglrc);
     }
@@ -1762,7 +2525,7 @@ CAD_API void gs_view_set_selected_index(void* raw, int32_t index) {
     if (!ctx || !ctx->mainModel) return;
     auto& nodes = ctx->mainModel->nodes;
     for (int32_t i = 0; i < static_cast<int32_t>(nodes.size()); ++i) nodes[i]->highlighted = (i == index);
-    ctx->mainModel->NotifyViews();
+    ctx->mainModel->NotifySelectionChanged();
 }
 
 CAD_API int32_t gs_view_pick_at(void* raw, int32_t screen_x, int32_t screen_y) {
@@ -1818,6 +2581,35 @@ CAD_API int32_t gs_view_get_selected_indices(void* raw, int32_t* out_indices, in
 }
 
 CAD_API void gs_view_clear_selection(void* raw) { gs_view_set_selected_index(raw, -1); }
+
+CAD_API void gs_view_set_select_tool(void* raw, int32_t tool) {
+    if (auto* ctx = Ctx(raw)) {
+        ctx->selectTool = tool;
+        ctx->selecting = false;
+        ctx->impliedWindow = false;
+        ctx->polySelecting = false;
+        ctx->selPoly.clear();
+        ctx->selectionMode = (tool != GS_SELTOOL_ORBIT);
+        InvalidateView(ctx);
+    }
+}
+
+CAD_API int32_t gs_view_get_select_tool(void* raw) {
+    auto* ctx = Ctx(raw);
+    return ctx ? ctx->selectTool : GS_SELTOOL_AUTO;
+}
+
+CAD_API int32_t gs_view_select_all(void* raw) {
+    auto* ctx = Ctx(raw);
+    if (!ctx || !ctx->mainModel) return 0;
+    std::lock_guard<std::recursive_mutex> lk(ctx->mainModel->mtx);
+    int32_t cnt = 0;
+    for (auto& n : ctx->mainModel->nodes) {
+        if (!n->hidden) { n->highlighted = true; ++cnt; }
+    }
+    ctx->mainModel->NotifySelectionChanged();
+    return cnt;
+}
 
 // ----------------------------------------------------------------------- LOD
 CAD_API void gs_view_set_auto_lod(void* raw, int32_t enabled) {
@@ -1912,7 +2704,8 @@ CAD_API void gs_view_set_view(void* raw, const float* pos, const float* target, 
     c.perspective = perspective != 0;
     c.up = CameraBasis(c).u;
     ctx->cam = c;
-    InvalidateView(ctx);
+    if (ctx->hdc && ctx->hglrc) RenderContext(ctx);
+    else InvalidateView(ctx);
 }
 
 CAD_API void gs_view_get_view(void* raw, float* out_pos, float* out_target, float* out_up,
@@ -2188,6 +2981,71 @@ CAD_API int32_t gs_model_add_mesh(
     return m->Add(std::move(node));
 }
 
+CAD_API void gs_model_add_meshes_batch(
+    void* raw, const GsMeshDesc* items, int32_t count, int32_t* out_indices)
+{
+    auto* m = Mdl(raw);
+    if (!m || !items || count <= 0) return;
+
+    std::vector<std::unique_ptr<GsNode>> built(static_cast<size_t>(count));
+    const size_t n = static_cast<size_t>(count);
+
+    auto buildRange = [&](size_t beg, size_t end) {
+        for (size_t i = beg; i < end; ++i) {
+            const GsMeshDesc& d = items[i];
+            auto node = std::make_unique<GsNode>();
+            if (BuildNode(*node, d.vertices, d.vert_count, d.normals,
+                          d.triangles, d.tri_count, d.edges, d.edge_count,
+                          d.ox, d.oy, d.oz)) {
+                if (d.has_color) {
+                    node->color = d.color_rgb & 0xFFFFFFu;
+                    node->hasColor = true;
+                }
+                built[i] = std::move(node);
+            }
+        }
+    };
+
+    if (n >= 8) {
+        const size_t hw = std::min<size_t>(std::max<unsigned>(2, std::thread::hardware_concurrency()), 8);
+        const size_t workers = std::min(hw, n);
+        std::vector<std::thread> threads;
+        threads.reserve(workers > 1 ? workers - 1 : 0);
+        for (size_t t = 1; t < workers; ++t) {
+            threads.emplace_back(buildRange, (n * t) / workers, (n * (t + 1)) / workers);
+        }
+        buildRange(0, n / workers);
+        for (auto& th : threads) th.join();
+    } else {
+        buildRange(0, n);
+    }
+
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        for (size_t i = 0; i < n; ++i) {
+            if (!built[i]) {
+                if (out_indices) out_indices[i] = -1;
+                continue;
+            }
+            if (m->extentsValid) m->UnionExtents(*built[i]);
+            m->nodes.push_back(std::move(built[i]));
+            if (out_indices) out_indices[i] = static_cast<int32_t>(m->nodes.size()) - 1;
+        }
+        m->batch.Invalidate();
+    }
+    m->NotifyViews();
+}
+
+CAD_API int32_t gs_view_get_extents(void* raw, float* out_min3, float* out_max3) {
+    auto* ctx = Ctx(raw);
+    if (!ctx || !out_min3 || !out_max3) return 0;
+    Vec3 mn, mx;
+    if (!SceneExtents(ctx, mn, mx)) return 0;
+    out_min3[0] = mn.x; out_min3[1] = mn.y; out_min3[2] = mn.z;
+    out_max3[0] = mx.x; out_max3[1] = mx.y; out_max3[2] = mx.z;
+    return 1;
+}
+
 CAD_API int32_t gs_model_update_mesh(
     void* raw, int32_t index,
     const Vec3* vertices, int32_t vert_count,
@@ -2197,26 +3055,36 @@ CAD_API int32_t gs_model_update_mesh(
     float ox, float oy, float oz)
 {
     auto* m = Mdl(raw);
-    GsNode* old = m ? m->NodeAt(index) : nullptr;
-    if (!old) return 0;
+    if (!m) return 0;
     auto node = std::make_unique<GsNode>();
     if (!BuildNode(*node, vertices, vert_count, normals, triangles, tri_count, edges, edge_count, ox, oy, oz))
         return 0;
-    node->highlighted = old->highlighted;
-    node->hidden = old->hidden;
-    node->color = old->color;
-    node->hasColor = old->hasColor;
-    m->nodes[index] = std::move(node);
-    m->InvalidateExtents();
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        GsNode* old = m->NodeAt(index);
+        if (!old) return 0;
+        node->highlighted = old->highlighted;
+        node->hidden = old->hidden;
+        node->color = old->color;
+        node->hasColor = old->hasColor;
+        m->nodes[index] = std::move(node);
+        m->InvalidateExtents();
+        m->batch.Invalidate();
+    }
     m->NotifyViews();
     return 1;
 }
 
 CAD_API int32_t gs_model_erase(void* raw, int32_t index) {
     auto* m = Mdl(raw);
-    if (!m || !m->NodeAt(index)) return 0;
-    m->nodes.erase(m->nodes.begin() + index);
-    m->InvalidateExtents();
+    if (!m) return 0;
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        if (!m->NodeAt(index)) return 0;
+        m->nodes.erase(m->nodes.begin() + index);
+        m->InvalidateExtents();
+        m->batch.Invalidate();
+    }
     m->NotifyViews();
     return 1;
 }
@@ -2244,7 +3112,7 @@ CAD_API void gs_model_highlight(void* raw, int32_t index, int32_t on) {
     GsNode* n = m ? m->NodeAt(index) : nullptr;
     if (!n) return;
     n->highlighted = on != 0;
-    m->NotifyViews();
+    m->NotifySelectionChanged();
 }
 
 CAD_API void gs_model_hide(void* raw, int32_t index, int32_t hide) {
@@ -2254,6 +3122,7 @@ CAD_API void gs_model_hide(void* raw, int32_t index, int32_t hide) {
     n->hidden = hide != 0;
     if (n->hidden) n->highlighted = false;
     m->InvalidateExtents();
+    m->batch.Invalidate();
     m->NotifyViews();
 }
 
@@ -2311,6 +3180,7 @@ CAD_API void gs_model_set_node_color(void* raw, int32_t index, uint32_t rgb, int
     if (!n) return;
     n->color = rgb & 0xFFFFFF;
     n->hasColor = use_color != 0;
+    m->batch.Invalidate();
     m->NotifyViews();
 }
 
@@ -2339,7 +3209,7 @@ CAD_API void gs_view_add_model(void* raw, void* model) {
     m->AddRef();
     m->AttachView(ctx);
     ctx->extraModels.push_back(m);
-    InvalidateView(ctx);
+    InvalidateViewExtents(ctx);
 }
 
 CAD_API void gs_view_erase_model(void* raw, void* model) {
@@ -2351,7 +3221,7 @@ CAD_API void gs_view_erase_model(void* raw, void* model) {
     ctx->extraModels.erase(it);
     m->DetachView(ctx);
     m->Release();
-    InvalidateView(ctx);
+    InvalidateViewExtents(ctx);
 }
 
 } // extern "C"

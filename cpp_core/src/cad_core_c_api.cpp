@@ -7,6 +7,11 @@
 #include "command_core.h"
 #include "cad_math_core.h"
 #include "cad_snap_core.h"
+#include "commands/Arc/ArcGeometryBuilder.h"
+#include "commands/Rotate/RotateTransformBuilder.h"
+#include "commands/Mirror/MirrorTransformBuilder.h"
+#include "commands/Scale/ScaleTransformBuilder.h"
+#include "commands/Array/ArrayGridBuilder.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -330,6 +335,59 @@ CAD_API int32_t cad_snap_find_best_snap(
     *out_result = CadSnapCore::FindBestSnap(*cursor_world, aperture_world_dist, active_snap_mask,
                                            lines, line_count, circles, circle_count, ref_point);
     return out_result->snapped;
+}
+
+CAD_API int32_t cad_cmd_arc_from_3points(
+    const Vec3* p1, const Vec3* p2, const Vec3* p3,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad)
+{
+    if (!p1 || !p2 || !p3) return 0;
+    auto res = MyCAD::Commands::ArcGeometryBuilder::BuildFromThreePoints(*p1, *p2, *p3);
+    if (!res.is_valid) return 0;
+    if (out_center) *out_center = res.center;
+    if (out_radius) *out_radius = res.radius;
+    if (out_start_rad) *out_start_rad = res.start_angle_rad;
+    if (out_end_rad) *out_end_rad = res.end_angle_rad;
+    return 1;
+}
+
+CAD_API void cad_cmd_rotate_2d(
+    float* vertices, int32_t float_count,
+    float offset_x, float offset_y,
+    float base_x, float base_y,
+    double angle_deg)
+{
+    MyCAD::Commands::RotateTransformBuilder::RotateVerticesXY(
+        vertices, float_count, offset_x, offset_y, base_x, base_y, angle_deg);
+}
+
+CAD_API int32_t cad_cmd_mirror_2d(
+    const float* src_vertices, float* dst_vertices, int32_t float_count,
+    float offset_x, float offset_y,
+    float p1_x, float p1_y, float p2_x, float p2_y)
+{
+    return MyCAD::Commands::MirrorTransformBuilder::MirrorVerticesXY(
+        src_vertices, dst_vertices, float_count, offset_x, offset_y, p1_x, p1_y, p2_x, p2_y) ? 1 : 0;
+}
+
+CAD_API void cad_cmd_scale_3d(
+    float* vertices, int32_t float_count,
+    float offset_x, float offset_y, float offset_z,
+    float base_x, float base_y, float base_z,
+    float factor)
+{
+    MyCAD::Commands::ScaleTransformBuilder::ScaleVertices3D(
+        vertices, float_count, offset_x, offset_y, offset_z, base_x, base_y, base_z, factor);
+}
+
+CAD_API int32_t cad_cmd_array_rect_offsets(
+    int32_t rows, int32_t cols,
+    float row_spacing, float col_spacing,
+    float* out_dx, float* out_dy, int32_t max_count)
+{
+    return MyCAD::Commands::ArrayGridBuilder::ComputeRectangularOffsets(
+        rows, cols, row_spacing, col_spacing, out_dx, out_dy, max_count);
 }
 
 } // extern "C"

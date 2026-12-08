@@ -429,6 +429,15 @@ void GsViewCLI::ZoomExtents()
     if (_ctx) gs_view_zoom_extents(_ctx);
 }
 
+bool GsViewCLI::GetExtents(Vec3CLI% minPoint, Vec3CLI% maxPoint)
+{
+    float mn[3] = {0, 0, 0}, mx[3] = {0, 0, 0};
+    bool ok = _ctx && gs_view_get_extents(_ctx, mn, mx) != 0;
+    minPoint.X = mn[0]; minPoint.Y = mn[1]; minPoint.Z = mn[2];
+    maxPoint.X = mx[0]; maxPoint.Y = mx[1]; maxPoint.Z = mx[2];
+    return ok;
+}
+
 void GsViewCLI::Render()
 {
     if (_ctx) gs_view_render(_ctx);
@@ -533,6 +542,86 @@ void GsModelCLI::SetNodeColor(int index, System::UInt32 rgb, bool useColor)
 int GsModelCLI::AddMesh(CadMeshCLI^ mesh, float ox, float oy, float oz)
 {
     return PushMeshToModel(_model, -1, mesh, ox, oy, oz);
+}
+
+array<int>^ GsModelCLI::AddMeshesBatch(array<CadMeshCLI^>^ meshes)
+{
+    return AddMeshesBatch(meshes, nullptr);
+}
+
+array<int>^ GsModelCLI::AddMeshesBatch(array<CadMeshCLI^>^ meshes, array<System::UInt32>^ rgbColors)
+{
+    if (_model == nullptr || meshes == nullptr || meshes->Length == 0)
+        return gcnew array<int>(0);
+
+    int count = meshes->Length;
+    std::vector<GsMeshDesc> descs(count);
+    std::vector<int32_t> indices(count, -1);
+    auto pins = gcnew System::Collections::Generic::List<System::Runtime::InteropServices::GCHandle>(count * 4);
+
+    try
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            CadMeshCLI^ m = meshes[i];
+            GsMeshDesc d{};
+            if (rgbColors != nullptr && i < rgbColors->Length && rgbColors[i] != 0xFFFFFFFFu)
+            {
+                d.color_rgb = rgbColors[i] & 0xFFFFFFu;
+                d.has_color = 1;
+            }
+            if (m != nullptr && m->Vertices != nullptr && m->Vertices->Length >= 3)
+            {
+                auto hv = System::Runtime::InteropServices::GCHandle::Alloc(m->Vertices, System::Runtime::InteropServices::GCHandleType::Pinned);
+                pins->Add(hv);
+                d.vertices = reinterpret_cast<const Vec3*>(hv.AddrOfPinnedObject().ToPointer());
+                d.vert_count = m->Vertices->Length / 3;
+
+                if (m->Normals != nullptr && m->Normals->Length == m->Vertices->Length)
+                {
+                    auto hn = System::Runtime::InteropServices::GCHandle::Alloc(m->Normals, System::Runtime::InteropServices::GCHandleType::Pinned);
+                    pins->Add(hn);
+                    d.normals = reinterpret_cast<const Vec3*>(hn.AddrOfPinnedObject().ToPointer());
+                }
+                if (m->Triangles != nullptr && m->Triangles->Length >= 3)
+                {
+                    auto ht = System::Runtime::InteropServices::GCHandle::Alloc(m->Triangles, System::Runtime::InteropServices::GCHandleType::Pinned);
+                    pins->Add(ht);
+                    d.triangles = reinterpret_cast<const TriIndices*>(ht.AddrOfPinnedObject().ToPointer());
+                    d.tri_count = m->Triangles->Length / 3;
+                }
+                if (m->Edges != nullptr && m->Edges->Length >= 2)
+                {
+                    auto he = System::Runtime::InteropServices::GCHandle::Alloc(m->Edges, System::Runtime::InteropServices::GCHandleType::Pinned);
+                    pins->Add(he);
+                    d.edges = reinterpret_cast<const EdgeIndices*>(he.AddrOfPinnedObject().ToPointer());
+                    d.edge_count = m->Edges->Length / 2;
+                }
+            }
+            descs[i] = d;
+        }
+        gs_model_add_meshes_batch(_model, descs.data(), count, indices.data());
+    }
+    finally
+    {
+        for each (auto h in pins)
+        {
+            if (h.IsAllocated) h.Free();
+        }
+    }
+
+    auto result = gcnew array<int>(count);
+    for (int i = 0; i < count; ++i) result[i] = indices[i];
+    return result;
+}
+
+int GsModelCLI::LoadAssimpFile(System::String^ filePath)
+{
+    if (_model == nullptr || System::String::IsNullOrWhiteSpace(filePath))
+        return -1;
+    array<unsigned char>^ utf8 = System::Text::Encoding::UTF8->GetBytes(filePath + "\0");
+    pin_ptr<unsigned char> p = &utf8[0];
+    return gs_model_load_assimp(_model, reinterpret_cast<const char*>(p));
 }
 
 bool GsModelCLI::UpdateMesh(int index, CadMeshCLI^ mesh, float ox, float oy, float oz)
@@ -701,6 +790,9 @@ array<int>^ GsViewCLI::GetSelectedIndices()
 }
 
 void GsViewCLI::ClearSelection() { if (_ctx) gs_view_clear_selection(_ctx); }
+void GsViewCLI::SetSelectTool(GsSelectTool tool) { if (_ctx) gs_view_set_select_tool(_ctx, static_cast<int32_t>(tool)); }
+GsSelectTool GsViewCLI::GetSelectTool() { return _ctx ? static_cast<GsSelectTool>(gs_view_get_select_tool(_ctx)) : GsSelectTool::Auto; }
+int GsViewCLI::SelectAll() { return _ctx ? gs_view_select_all(_ctx) : 0; }
 
 // ---- GsViewCLI: Model
 void GsViewCLI::AttachModel(GsModelCLI^ model)

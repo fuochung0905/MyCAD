@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31903.59
+# Visual Studio Version 18
+VisualStudioVersion = 18.12.12412.261 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "myCADNative", "myCADNative\myCADNative.vcxproj", "{5F8A1C2D-3E4B-4D9A-8C1F-9A2B3C4D5E6F}"
 EndProject
@@ -11,14 +11,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyCAD", "MyCAD\MyCAD.csproj
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MyCAD.CSharp.Tests", "MyCAD.CSharp.Tests\MyCAD.CSharp.Tests.csproj", "{B2C3D4E5-2222-4444-8888-222222222222}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ACadSharp", "..\..\ACadSharp\src\ACadSharp\ACadSharp.csproj", "{C3D4E5F6-3333-4444-8888-333333333333}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Debug|x64 = Debug|x64
 		Release|Any CPU = Release|Any CPU
 		Release|x64 = Release|x64
-	EndGlobalSection
-	GlobalSection(SolutionConfigurationPlatforms) = postSolution
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{5F8A1C2D-3E4B-4D9A-8C1F-9A2B3C4D5E6F}.Debug|Any CPU.ActiveCfg = Debug|x64
@@ -53,8 +53,20 @@ Global
 		{B2C3D4E5-2222-4444-8888-222222222222}.Release|Any CPU.Build.0 = Release|x64
 		{B2C3D4E5-2222-4444-8888-222222222222}.Release|x64.ActiveCfg = Release|x64
 		{B2C3D4E5-2222-4444-8888-222222222222}.Release|x64.Build.0 = Release|x64
+		{C3D4E5F6-3333-4444-8888-333333333333}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Debug|x64.Build.0 = Debug|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Release|x64.ActiveCfg = Release|Any CPU
+		{C3D4E5F6-3333-4444-8888-333333333333}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(SharedMSBuildProjectFiles) = preSolution
+		..\..\ACadSharp\src\CSUtilities\CSMath\CSMath.projitems*{c3d4e5f6-3333-4444-8888-333333333333}*SharedItemsImports = 5
+		..\..\ACadSharp\src\CSUtilities\CSUtilities\CSUtilities.projitems*{c3d4e5f6-3333-4444-8888-333333333333}*SharedItemsImports = 5
 	EndGlobalSection
 EndGlobal

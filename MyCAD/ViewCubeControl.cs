@@ -9,22 +9,8 @@ using System.Windows.Shapes;
 
 namespace MyCAD.CSharp
 {
-    /// <summary>
-    /// ViewCube kieu AutoCAD:
-    ///  - 26 huong nhin: 6 mat, 12 canh, 8 goc (moi mat chia luoi 3x3 nhu AutoCAD), hover to sang
-    ///  - Chu tren mat nghieng theo phoi canh cua khoi
-    ///  - La ban N/E/S/W nam o mat day: keo de xoay quanh Z, bam chu de quay ve huong do
-    ///  - Khi nhin thang 1 mat: 4 mui tam giac sang mat ke + 2 mui cong xoay 90 do
-    ///  - Nut Home (ve Home + Zoom Extents), keo khoi de orbit, chuyen canh co animation
-    ///  - Menu chuot phai: Home / Parallel / Perspective / Perspective With Ortho Faces /
-    ///    Set Current View as Home / Reset Home
-    ///  - Mo khi khong dung (InactiveOpacity), ro han khi re chuot vao
-    /// ViewCube chi bao huong nhin qua su kien ViewChanging(eye, up); viewport tu giu
-    /// target / field / projection.
-    /// </summary>
     public sealed class ViewCubeControl : Canvas
     {
-        // ------------------------------------------------------------------ Vector
         private readonly struct V3
         {
             public readonly double X, Y, Z;
@@ -40,13 +26,11 @@ namespace MyCAD.CSharp
             public static readonly V3 UnitX = new(1, 0, 0), UnitY = new(0, 1, 0), UnitZ = new(0, 0, 1);
         }
 
-        // Quaternion de noi suy huong camera (slerp) - xu ly ca truong hop doi dien 180 do
         private readonly struct Quat
         {
             public readonly double W, X, Y, Z;
             public Quat(double w, double x, double y, double z) { W = w; X = x; Y = y; Z = z; }
 
-            // Ma tran cot [r u e] (he phai, truc chuan)
             public static Quat FromBasis(V3 r, V3 u, V3 e)
             {
                 double m00 = r.X, m01 = u.X, m02 = e.X;
@@ -91,14 +75,12 @@ namespace MyCAD.CSharp
 
             public V3 Rotate(V3 v)
             {
-                // v' = q v q*
                 var qv = new V3(X, Y, Z);
                 V3 t = qv.Cross(v) * 2;
                 return v + t * W + qv.Cross(t);
             }
         }
 
-        // ------------------------------------------------------------- Hit tags
         private sealed record RegionTag(int X, int Y, int Z);
         private sealed record LetterTag(double X, double Y);
         private enum ArrowKind { Up, Down, Left, Right, RollCcw, RollCw }
@@ -108,28 +90,25 @@ namespace MyCAD.CSharp
 
         private enum DragKind { None, Cube, Compass }
 
-        // ------------------------------------------------------------- Layout
-        private const double CubePx = 27.0;          // nua canh khoi (pixel)
-        private const double RegionEdge = 0.6;       // ranh gioi o giua (mat 3x3 nhu AutoCAD)
-        private const double CompassRadius = 1.75;   // ban kinh la ban (don vi khoi)
+        private const double CubePx = 25.0;          
+        private const double RegionEdge = 0.6;       
+        private const double CompassRadius = 1.98;   
         private double Cx => Width * 0.5;
-        private const double Cy = 90.0;
+        private const double Cy = 86.0;
 
-        // ------------------------------------------------------------- Colors
-        private static readonly Color FaceBase = Color.FromRgb(222, 226, 232);
-        private static readonly Color HoverFill = Color.FromRgb(108, 170, 235);
-        private static readonly Color EdgeStroke = Color.FromRgb(70, 78, 92);
-        private static readonly Brush LabelBrush = Freeze(new SolidColorBrush(Color.FromRgb(38, 44, 56)));
-        private static readonly Brush ArrowBrush = Freeze(new SolidColorBrush(Color.FromRgb(200, 208, 220)));
+        private static readonly Color FaceBase = Color.FromRgb(218, 222, 228);
+        private static readonly Color HoverFill = Color.FromArgb(185, 108, 170, 235);
+        private static readonly Color EdgeStroke = Color.FromRgb(128, 136, 148);
+        private static readonly Brush LabelBrush = Freeze(new SolidColorBrush(Color.FromRgb(56, 62, 74)));
+        private static readonly Brush ArrowBrush = Freeze(new SolidColorBrush(Color.FromRgb(220, 224, 230)));
         private static readonly Brush ArrowHoverBrush = Freeze(new SolidColorBrush(Color.FromRgb(108, 170, 235)));
-        private static readonly Brush CompassBrush = Freeze(new SolidColorBrush(Color.FromArgb(200, 58, 64, 76)));
-        private static readonly Brush CompassHoverBrush = Freeze(new SolidColorBrush(Color.FromArgb(230, 80, 120, 170)));
-        private static readonly Brush LetterBrush = Freeze(new SolidColorBrush(Color.FromRgb(225, 230, 238)));
+        private static readonly Brush CompassBrush = Freeze(new SolidColorBrush(Color.FromArgb(130, 108, 116, 128)));
+        private static readonly Brush CompassHoverBrush = Freeze(new SolidColorBrush(Color.FromArgb(190, 96, 132, 178)));
+        private static readonly Brush LetterBrush = Freeze(new SolidColorBrush(Color.FromRgb(220, 224, 232)));
 
         private static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
-        // ------------------------------------------------------------- State
-        private V3 _eye = new V3(1, -1, 1).Normalized();   // huong tu target -> camera
+        private V3 _eye = new V3(1, -1, 1).Normalized();   
         private V3 _up;
         private bool _perspective = true;
         private bool _orthoFacesMode;
@@ -137,26 +116,22 @@ namespace MyCAD.CSharp
         private V3 _homeUp;
 
         private object? _hoverTag;
+        private readonly List<(Point Pos, double Radius, object Tag)> _hotspots = new();
         private DragKind _drag = DragKind.None;
         private object? _pressTag;
         private Point _pressPos, _lastPos;
         private bool _moved;
 
-        // Animation
         private bool _animating;
         private Quat _animFrom, _animTo;
         private DateTime _animStart;
         private Action? _animDone;
         private static readonly TimeSpan AnimDuration = TimeSpan.FromMilliseconds(350);
-
-        /// <summary>Huong nhin moi: eye = huong tu target toi camera (don vi), up = vector len.</summary>
+ 
         public event Action<(double X, double Y, double Z), (double X, double Y, double Z)>? ViewChanging;
-        /// <summary>Yeu cau doi kieu chieu: true = Perspective, false = Parallel.</summary>
         public event Action<bool>? ProjectionRequested;
-        /// <summary>Home xong -> zoom extents (nhu "Fit to view" cua AutoCAD).</summary>
         public event Action? ZoomExtentsRequested;
 
-        /// <summary>Do mo khi khong re chuot (AutoCAD mac dinh ~50%).</summary>
         public double InactiveOpacity
         {
             get => _inactiveOpacity;
@@ -164,8 +139,7 @@ namespace MyCAD.CSharp
         }
         private double _inactiveOpacity = 0.6;
 
-        /// <summary>Dang keo / dang animation: viewport khong nen dong bo nguoc vao ViewCube.</summary>
-        public bool IsInteracting => _drag != DragKind.None || _animating;
+        public bool IsInteracting => _drag != DragKind.None || _pressTag != null || _animating;
 
         public bool PerspectiveWithOrthoFaces
         {
@@ -177,7 +151,7 @@ namespace MyCAD.CSharp
         {
             Width = 180;
             Height = 182;
-            Background = Brushes.Transparent;
+            Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
             Cursor = Cursors.Arrow;
             Opacity = _inactiveOpacity;
             _up = TurntableUp(_eye, V3.UnitZ);
@@ -186,19 +160,18 @@ namespace MyCAD.CSharp
             MouseDown += OnMouseDown;
             MouseMove += OnMouseMove;
             MouseUp += OnMouseUp;
-            MouseEnter += (_, _) => Opacity = 1.0;
+            MouseEnter += (_, _) => { Opacity = 1.0; Redraw(); };
             MouseLeave += (_, _) =>
             {
                 Opacity = _inactiveOpacity;
-                if (_hoverTag != null) { _hoverTag = null; Redraw(); }
+                if (_hoverTag != null) _hoverTag = null;
+                Redraw();
             };
             ContextMenu = BuildContextMenu();
 
             Redraw();
         }
 
-        // ================================================================ API
-        /// <summary>Dong bo tu camera cua viewport (position, target, up, kieu chieu).</summary>
         public void SyncCamera(double px, double py, double pz, double tx, double ty, double tz,
                                double ux, double uy, double uz, bool perspective)
         {
@@ -214,7 +187,6 @@ namespace MyCAD.CSharp
             Redraw();
         }
 
-        /// <summary>Tuong thich API cu: dat theo yaw/pitch (do) kieu turntable.</summary>
         public void SetAngles(float yawDeg, float pitchDeg)
         {
             if (IsInteracting) return;
@@ -223,14 +195,11 @@ namespace MyCAD.CSharp
             Redraw();
         }
 
-        /// <summary>Ve Home (co animation) roi yeu cau Zoom Extents.</summary>
         public void GoHome() =>
             AnimateTo(_homeEye, _homeUp, () => ZoomExtentsRequested?.Invoke());
 
-        /// <summary>Luu huong nhin hien tai lam Home.</summary>
         public void SetCurrentAsHome() { _homeEye = _eye; _homeUp = _up; }
 
-        // ================================================================ Math
         private static V3 EyeFromYawPitch(double yawDeg, double pitchDeg)
         {
             double y = yawDeg * Math.PI / 180.0, p = Math.Clamp(pitchDeg, -90, 90) * Math.PI / 180.0;
@@ -247,7 +216,6 @@ namespace MyCAD.CSharp
             return (yaw, pitch);
         }
 
-        // Up kieu AutoCAD: Z the gioi chieu vuong goc; nhin dung tu tren/duoi thi giu huong cu
         private static V3 TurntableUp(V3 eye, V3 prevUp)
         {
             V3 z = V3.UnitZ;
@@ -256,7 +224,6 @@ namespace MyCAD.CSharp
             return Orthonormal(eye, prevUp, V3.UnitY);
         }
 
-        // Lam up vuong goc eye; neu suy bien thi dung fallback
         private static V3 Orthonormal(V3 eye, V3 up, V3 fallback)
         {
             V3 u = up - eye * up.Dot(eye);
@@ -358,6 +325,7 @@ namespace MyCAD.CSharp
         public void Redraw()
         {
             Children.Clear();
+            _hotspots.Clear();
             DrawCompass();
             DrawCube();
             if (IsFaceAligned) DrawFaceArrows();
@@ -385,7 +353,33 @@ namespace MyCAD.CSharp
                 double shade = 0.80 + 0.20 * f.dot;
                 var baseColor = Color.FromRgb((byte)(FaceBase.R * shade), (byte)(FaceBase.G * shade), (byte)(FaceBase.B * shade));
 
-                // 9 vung: 4 goc, 4 canh, 1 mat
+                // Smooth shaded face background (no permanent 3x3 grid lines)
+                Children.Add(new Polygon
+                {
+                    Points = new PointCollection { Project(n - a - b), Project(n + a - b), Project(n + a + b), Project(n - a + b) },
+                    Fill = new SolidColorBrush(baseColor),
+                    Stroke = new SolidColorBrush(EdgeStroke),
+                    StrokeThickness = 0.9,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    IsHitTestVisible = false
+                });
+
+                // Subtle inner center square in face-aligned view matching AutoCAD
+                if (IsFaceAligned)
+                {
+                    Children.Add(new Polygon
+                    {
+                        Points = new PointCollection
+                        {
+                            Project(n - a * RegionEdge - b * RegionEdge), Project(n + a * RegionEdge - b * RegionEdge),
+                            Project(n + a * RegionEdge + b * RegionEdge), Project(n - a * RegionEdge + b * RegionEdge)
+                        },
+                        Fill = new SolidColorBrush(Color.FromArgb(48, 108, 120, 138)),
+                        IsHitTestVisible = false
+                    });
+                }
+
+                // 9 hit-test regions (transparent unless hovered)
                 for (int i = 0; i < 3; i++)
                 for (int j = 0; j < 3; j++)
                 {
@@ -400,21 +394,11 @@ namespace MyCAD.CSharp
                             Project(n + a * u0 + b * v0), Project(n + a * u1 + b * v0),
                             Project(n + a * u1 + b * v1), Project(n + a * u0 + b * v1)
                         },
-                        Fill = new SolidColorBrush(hot ? HoverFill : baseColor),
+                        Fill = hot ? new SolidColorBrush(HoverFill) : Brushes.Transparent,
                         Tag = tag
                     };
                     Children.Add(poly);
                 }
-
-                // Vien mat
-                Children.Add(new Polygon
-                {
-                    Points = new PointCollection { Project(n - a - b), Project(n + a - b), Project(n + a + b), Project(n - a + b) },
-                    Stroke = new SolidColorBrush(EdgeStroke),
-                    StrokeThickness = 1.0,
-                    StrokeLineJoin = PenLineJoin.Round,
-                    IsHitTestVisible = false
-                });
 
                 AddFaceLabel(n, lx, ld, text);
             }
@@ -461,7 +445,7 @@ namespace MyCAD.CSharp
             {
                 Points = pts,
                 Stroke = hot ? CompassHoverBrush : CompassBrush,
-                StrokeThickness = 9,
+                StrokeThickness = 11,
                 StrokeLineJoin = PenLineJoin.Round,
                 Tag = CompassTag
             });
@@ -473,7 +457,7 @@ namespace MyCAD.CSharp
                 var tb = new TextBlock
                 {
                     Text = label,
-                    FontSize = 10,
+                    FontSize = 13,
                     FontWeight = FontWeights.Bold,
                     Foreground = Equals(_hoverTag, tag) ? ArrowHoverBrush : LetterBrush,
                     Background = Brushes.Transparent,
@@ -484,28 +468,34 @@ namespace MyCAD.CSharp
                 SetLeft(tb, p.X - tb.DesiredSize.Width / 2);
                 SetTop(tb, p.Y - tb.DesiredSize.Height / 2);
                 Children.Add(tb);
+                _hotspots.Add((p, 16.0, tag));
             }
         }
 
         private void DrawFaceArrows()
         {
-            // 4 tam giac quanh khoi (huong man hinh), tro ra ngoai
-            double d = CubePx + 11, s = 6.5;
+            // 4 triangles around cube with generous 22x22 hit target + proximity hotspot
+            double d = CubePx + 7.0, s = 5.5;
             void Tri(ArrowKind kind, Vector dir)
             {
                 Vector perp = new(-dir.Y, dir.X);
+                Point center = new Point(Cx, Cy) + dir * (d + s * 0.5);
                 Point tip = new Point(Cx, Cy) + dir * (d + s);
                 Point b0 = new Point(Cx, Cy) + dir * d + perp * s;
                 Point b1 = new Point(Cx, Cy) + dir * d - perp * s;
                 var tag = new ArrowTag(kind);
+
+                var hit = new Rectangle { Width = 24, Height = 24, Fill = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Tag = tag, Cursor = Cursors.Hand };
+                SetLeft(hit, center.X - 12);
+                SetTop(hit, center.Y - 12);
+                Children.Add(hit);
+                _hotspots.Add((center, 18.0, tag));
+
                 Children.Add(new Polygon
                 {
                     Points = new PointCollection { tip, b0, b1 },
                     Fill = Equals(_hoverTag, tag) ? ArrowHoverBrush : ArrowBrush,
-                    Stroke = new SolidColorBrush(EdgeStroke),
-                    StrokeThickness = 0.8,
-                    Tag = tag,
-                    Cursor = Cursors.Hand
+                    IsHitTestVisible = false
                 });
             }
             Tri(ArrowKind.Up, new Vector(0, -1));
@@ -513,37 +503,52 @@ namespace MyCAD.CSharp
             Tri(ArrowKind.Left, new Vector(-1, 0));
             Tri(ArrowKind.Right, new Vector(1, 0));
 
-            // 2 mui cong xoay 90 do o goc tren-phai khoi
-            AddRollArrow(ArrowKind.RollCcw, new Point(Cx + CubePx + 6, Cy - CubePx - 14), ccw: true);
-            AddRollArrow(ArrowKind.RollCw, new Point(Cx + CubePx + 20, Cy - CubePx), ccw: false);
+            // 2 curved roll arcs at top-right along concentric circle (always visible, wide 22px hit area)
+            AddCurvedRollArc(ArrowKind.RollCcw, 74, 50, ccw: true);
+            AddCurvedRollArc(ArrowKind.RollCw, 40, 16, ccw: false);
         }
 
-        private void AddRollArrow(ArrowKind kind, Point c, bool ccw)
+        private void AddCurvedRollArc(ArrowKind kind, double startDeg, double endDeg, bool ccw)
         {
             var tag = new ArrowTag(kind);
             Brush brush = Equals(_hoverTag, tag) ? ArrowHoverBrush : ArrowBrush;
-            double r = 7;
-            // Cung 220 do qua dinh + dau mui ten theo chieu quay (nhin tren man hinh)
-            double a0 = ccw ? -20 : 200, a1 = ccw ? 200 : -20;
-            Point P(double deg) => new(c.X + r * Math.Cos(deg * Math.PI / 180), c.Y - r * Math.Sin(deg * Math.PI / 180));
-            var fig = new PathFigure { StartPoint = P(a0) };
-            fig.Segments.Add(new ArcSegment(P(a1), new Size(r, r), 0, true,
-                ccw ? SweepDirection.Counterclockwise : SweepDirection.Clockwise, true));
+            double r = CubePx * CompassRadius + 10.0;
+            Point P(double deg) => new(Cx + r * Math.Cos(deg * Math.PI / 180.0), Cy - r * Math.Sin(deg * Math.PI / 180.0));
+
+            var fig = new PathFigure { StartPoint = P(startDeg) };
+            fig.Segments.Add(new ArcSegment(P(endDeg), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
             var geo = new PathGeometry(new[] { fig });
-            // Vung bam rong hon net ve
-            var hit = new Ellipse { Width = 2 * r + 8, Height = 2 * r + 8, Fill = Brushes.Transparent, Tag = tag, Cursor = Cursors.Hand,
-                                    ToolTip = ccw ? "Rotate 90° counterclockwise" : "Rotate 90° clockwise" };
-            SetLeft(hit, c.X - r - 4);
-            SetTop(hit, c.Y - r - 4);
-            Children.Add(hit);
-            Children.Add(new Path { Data = geo, Stroke = brush, StrokeThickness = 2.2, IsHitTestVisible = false });
-            Point end = P(a1);
-            double th = a1 * Math.PI / 180;
+
+            // Wide near-transparent hit arc for effortless clicking
+            Children.Add(new Path
+            {
+                Data = geo,
+                Stroke = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                StrokeThickness = 22.0,
+                Tag = tag,
+                Cursor = Cursors.Hand,
+                ToolTip = ccw ? "Rotate 90° counterclockwise" : "Rotate 90° clockwise"
+            });
+            _hotspots.Add((P((startDeg + endDeg) * 0.5), 18.0, tag));
+
+            Children.Add(new Path
+            {
+                Data = geo,
+                Stroke = brush,
+                StrokeThickness = 4.2,
+                IsHitTestVisible = false
+            });
+
+            // Exact tangent arrowhead along circle
+            double tipDeg = ccw ? startDeg : endDeg;
+            Point end = P(tipDeg);
+            double th = tipDeg * Math.PI / 180.0;
+            // Screen tangent: dP/d(deg) = (-sin(th), -cos(th)) for increasing deg (CCW), opposite for decreasing deg (CW)
             var dir = ccw ? new Vector(-Math.Sin(th), -Math.Cos(th)) : new Vector(Math.Sin(th), Math.Cos(th));
-            var perp = new Vector(-dir.Y, dir.X);
+            var radial = new Vector(Math.Cos(th), -Math.Sin(th));
             Children.Add(new Polygon
             {
-                Points = new PointCollection { end + dir * 4.5, end + perp * 3.5, end - perp * 3.5 },
+                Points = new PointCollection { end + dir * 6.0, end + radial * 5.0 - dir * 1.0, end - radial * 5.0 - dir * 1.0 },
                 Fill = brush,
                 IsHitTestVisible = false
             });
@@ -566,25 +571,37 @@ namespace MyCAD.CSharp
             SetLeft(path, 10);
             SetTop(path, 8);
             Children.Add(path);
+            _hotspots.Add((new Point(18, 16), 18.0, HomeTag));
         }
 
         private void DrawWcsLabel()
         {
             var border = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(215, 36, 42, 54)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(70, 80, 96)),
+                Background = new SolidColorBrush(Color.FromArgb(215, 190, 196, 206)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(140, 148, 160)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(3),
-                Padding = new Thickness(8, 1, 8, 1),
-                IsHitTestVisible = false,
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(9, 1, 9, 1),
+                Cursor = Cursors.Hand,
                 Child = new TextBlock
                 {
                     Text = "WCS ▾",
                     FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = LetterBrush
+                    Foreground = new SolidColorBrush(Color.FromRgb(64, 70, 82))
                 }
+            };
+            border.MouseLeftButtonUp += (_, e) =>
+            {
+                var menu = new ContextMenu();
+                var wcsItem = new MenuItem { Header = "✓  WCS" };
+                wcsItem.Click += (_, _) => GoHome();
+                var ucsItem = new MenuItem { Header = "    New UCS" };
+                menu.Items.Add(wcsItem);
+                menu.Items.Add(ucsItem);
+                menu.IsOpen = true;
+                e.Handled = true;
             };
             border.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             SetLeft(border, Cx - border.DesiredSize.Width / 2);
@@ -595,11 +612,31 @@ namespace MyCAD.CSharp
         // ================================================================ Input
         private static object? TagOf(object? source) => (source as FrameworkElement)?.Tag;
 
+        private object? FindHitTag(Point pt, object? originalSource = null)
+        {
+            object? direct = TagOf(originalSource) ?? TagOf(InputHitTest(pt));
+            if (direct != null && !(direct is string s && s == CompassTag)) return direct;
+
+            // Proximity match for arrows, N/E/S/W letters, roll arcs, and Home
+            object? bestTag = direct;
+            double bestDist = double.MaxValue;
+            foreach (var (pos, radius, tag) in _hotspots)
+            {
+                double dist = (pt - pos).Length;
+                if (dist <= radius && dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestTag = tag;
+                }
+            }
+            return bestTag;
+        }
+
         private void OnMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton != MouseButton.Left) return;
-            _pressTag = TagOf(e.OriginalSource);
             _pressPos = _lastPos = e.GetPosition(this);
+            _pressTag = FindHitTag(_pressPos, e.OriginalSource);
             _moved = false;
             _drag = _pressTag switch
             {
@@ -620,12 +657,12 @@ namespace MyCAD.CSharp
             if (_drag == DragKind.None)
             {
                 if (e.LeftButton == MouseButtonState.Pressed) return;
-                object? tag = TagOf(e.OriginalSource);
+                object? tag = FindHitTag(cur, e.OriginalSource);
                 if (!Equals(tag, _hoverTag)) { _hoverTag = tag; Redraw(); }
                 return;
             }
 
-            if ((cur - _pressPos).Length > 3) _moved = true;
+            if ((cur - _pressPos).Length > 5.0) _moved = true;
             if (!_moved) return;
             double dx = cur.X - _lastPos.X, dy = cur.Y - _lastPos.Y;
             if (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5) return;
@@ -676,10 +713,9 @@ namespace MyCAD.CSharp
                 if (_orthoFacesMode) RequestProjection(!IsFaceAligned);
                 return;
             }
-            // Dang capture thi OriginalSource la Canvas -> hit-test lai tai vi tri nha chuot
-            object? upTag = TagOf(InputHitTest(e.GetPosition(this)));
-            if (pressTag == null || !Equals(pressTag, upTag)) return;
-            OnClick(pressTag);
+            object? clickTag = pressTag ?? FindHitTag(e.GetPosition(this));
+            if (clickTag == null) return;
+            OnClick(clickTag);
             e.Handled = true;
         }
 

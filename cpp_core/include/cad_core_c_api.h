@@ -158,4 +158,36 @@ CAD_API int32_t cad_snap_find_best_snap(
     CadSnapResult* out_result
 );
 
+CAD_API int32_t cad_cmd_arc_from_3points(
+    const Vec3* p1, const Vec3* p2, const Vec3* p3,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad
+);
+
+CAD_API void cad_cmd_rotate_2d(
+    float* vertices, int32_t float_count,
+    float offset_x, float offset_y,
+    float base_x, float base_y,
+    double angle_deg
+);
+
+CAD_API int32_t cad_cmd_mirror_2d(
+    const float* src_vertices, float* dst_vertices, int32_t float_count,
+    float offset_x, float offset_y,
+    float p1_x, float p1_y, float p2_x, float p2_y
+);
+
+CAD_API void cad_cmd_scale_3d(
+    float* vertices, int32_t float_count,
+    float offset_x, float offset_y, float offset_z,
+    float base_x, float base_y, float base_z,
+    float factor
+);
+
+CAD_API int32_t cad_cmd_array_rect_offsets(
+    int32_t rows, int32_t cols,
+    float row_spacing, float col_spacing,
+    float* out_dx, float* out_dy, int32_t max_count
+);
+
 } // extern "C"

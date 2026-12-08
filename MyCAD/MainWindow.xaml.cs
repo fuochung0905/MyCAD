@@ -34,6 +34,11 @@ namespace MyCAD.CSharp
         private readonly List<SceneEntityItem> _entities = new();
         private readonly ViewManager _viewManager = new();
         private readonly ViewportManager _viewportManager = new();
+        private readonly InteractiveCommandSession _interactive = new();
+        private bool _wasLeftDown;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
         private readonly SelectionManager _selectionManager = new();
         private readonly HighlightManager _highlightManager = new();
         private readonly VisualStyleManager _visualStyleManager = new();
@@ -115,6 +120,20 @@ namespace MyCAD.CSharp
                         {
                             SnapBadge.Visibility = Visibility.Collapsed;
                         }
+
+                        bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                        if (_interactive.IsActive && leftDown && !_wasLeftDown)
+                        {
+                            var picked = (snapType != 0 && BtnOsnap.IsChecked == true)
+                                ? new Vec3CLI { X = snx, Y = sny, Z = snz }
+                                : new Vec3CLI { X = wx, Y = wy, Z = wz };
+                            HandleInteractivePoint(picked);
+                        }
+                        _wasLeftDown = leftDown;
+                    }
+                    else
+                    {
+                        _wasLeftDown = false;
                     }
                 }
                 else
@@ -457,14 +476,219 @@ namespace MyCAD.CSharp
 
         private void OnCommandInputKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && _interactive.IsActive)
+            {
+                _interactive.Cancel();
+                Log("> *Cancel*");
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key != Key.Enter) return;
             string cmd = CommandInput.Text.Trim();
             CommandInput.Clear();
+
+            if (_interactive.IsActive)
+            {
+                HandleInteractiveInput(cmd);
+                return;
+            }
+
             if (!string.IsNullOrEmpty(cmd))
             {
                 Log($"Command: {cmd}");
                 ExecuteCommand(cmd);
             }
+        }
+
+        private void HandleInteractiveInput(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+            {
+                if (_interactive.ActiveCommand == InteractiveCommandKind.Line && _interactive.Points.Count >= 2)
+                {
+                    _interactive.Cancel();
+                    Log("> LINE finished.");
+                }
+                else if (_interactive.ActiveCommand == InteractiveCommandKind.Polyline && _interactive.Points.Count >= 2)
+                {
+                    FinishInteractivePolyline(closed: false);
+                }
+                else
+                {
+                    _interactive.Cancel();
+                    Log("> *Cancel*");
+                }
+                return;
+            }
+
+            if ((input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CLOSE", StringComparison.OrdinalIgnoreCase)) &&
+                _interactive.Points.Count >= 2)
+            {
+                if (_interactive.ActiveCommand == InteractiveCommandKind.Line && _interactive.Points.Count >= 3)
+                {
+                    var first = _interactive.Points[0];
+                    var last = _interactive.Points[^1];
+                    AddAcDbEntity("Line", "Line", new AcDbLineCLI(last, first), 0, 0, 0);
+                    _interactive.Cancel();
+                    Log("> LINE closed.");
+                    return;
+                }
+                if (_interactive.ActiveCommand == InteractiveCommandKind.Polyline)
+                {
+                    FinishInteractivePolyline(closed: true);
+                    return;
+                }
+            }
+
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Circle &&
+                _interactive.Points.Count == 1 &&
+                InteractiveCommandSession.TryParseScalar(input, out double radius) &&
+                radius > 0)
+            {
+                var center = _interactive.Points[0];
+                AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(center, radius), 0, 0, 0);
+                _interactive.Cancel();
+                Log($"> CIRCLE created (R={radius:F2}).");
+                return;
+            }
+
+            if (InteractiveCommandSession.TryParsePoint(input, out var pt))
+            {
+                HandleInteractivePoint(pt);
+            }
+            else
+            {
+                Log($"> Invalid input '{input}'. {_interactive.GetNextPrompt()}");
+            }
+        }
+
+        private void HandleInteractivePoint(Vec3CLI pt)
+        {
+            _interactive.Points.Add(pt);
+            switch (_interactive.ActiveCommand)
+            {
+                case InteractiveCommandKind.Line:
+                    if (_interactive.Points.Count >= 2)
+                    {
+                        var p0 = _interactive.Points[^2];
+                        var p1 = _interactive.Points[^1];
+                        AddAcDbEntity("Line", "Line", new AcDbLineCLI(p0, p1), 0, 0, 0);
+                    }
+                    Log($"> {_interactive.GetNextPrompt()}");
+                    break;
+
+                case InteractiveCommandKind.Polyline:
+                    Log($"> Point ({pt.X:F1}, {pt.Y:F1}, {pt.Z:F1}) added. {_interactive.GetNextPrompt()}");
+                    break;
+
+                case InteractiveCommandKind.Circle:
+                    if (_interactive.Points.Count == 1)
+                    {
+                        Log($"> {_interactive.GetNextPrompt()}");
+                    }
+                    else
+                    {
+                        double r = InteractiveCommandSession.Distance(_interactive.Points[0], pt);
+                        if (r > 1e-4)
+                        {
+                            AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(_interactive.Points[0], r), 0, 0, 0);
+                            Log($"> CIRCLE created (R={r:F2}).");
+                        }
+                        _interactive.Cancel();
+                    }
+                    break;
+
+                case InteractiveCommandKind.Rectangle:
+                    if (_interactive.Points.Count == 1)
+                    {
+                        Log($"> {_interactive.GetNextPrompt()}");
+                    }
+                    else
+                    {
+                        var p0 = _interactive.Points[0];
+                        var rect = new AcDbPolylineCLI(closed: true);
+                        rect.Vertices.Add(new PolylineVertexCLI { X = p0.X, Y = p0.Y });
+                        rect.Vertices.Add(new PolylineVertexCLI { X = pt.X, Y = p0.Y });
+                        rect.Vertices.Add(new PolylineVertexCLI { X = pt.X, Y = pt.Y });
+                        rect.Vertices.Add(new PolylineVertexCLI { X = p0.X, Y = pt.Y });
+                        AddAcDbEntity("Rectangle", "Polyline", rect, 0, 0, p0.Z);
+                        _interactive.Cancel();
+                        Log("> RECTANGLE created.");
+                    }
+                    break;
+
+                case InteractiveCommandKind.Move:
+                    if (_interactive.Points.Count == 1)
+                    {
+                        Log($"> {_interactive.GetNextPrompt()}");
+                    }
+                    else
+                    {
+                        var sel = GetSelectedOrLast();
+                        if (sel != null)
+                        {
+                            var basePt = _interactive.Points[0];
+                            double dx = pt.X - basePt.X;
+                            double dy = pt.Y - basePt.Y;
+                            double dz = pt.Z - basePt.Z;
+                            sel.OffsetX += dx;
+                            sel.OffsetY += dy;
+                            sel.OffsetZ += dz;
+                            if (sel.Mesh != null)
+                                sel.EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX, sel.OffsetY, sel.OffsetZ);
+                            Rebuild3DScene();
+                            RefreshViews(sel);
+                            Log($"> Moved {sel.Name} by ({dx:F2}, {dy:F2}, {dz:F2})");
+                        }
+                        _interactive.Cancel();
+                    }
+                    break;
+
+                case InteractiveCommandKind.Copy:
+                    if (_interactive.Points.Count == 1)
+                    {
+                        Log($"> {_interactive.GetNextPrompt()}");
+                    }
+                    else
+                    {
+                        var sel = GetSelectedOrLast();
+                        if (sel != null && sel.Mesh != null)
+                        {
+                            var basePt = _interactive.Points[0];
+                            double dx = pt.X - basePt.X;
+                            double dy = pt.Y - basePt.Y;
+                            double dz = pt.Z - basePt.Z;
+                            var copy = new SceneEntityItem
+                            {
+                                Name = $"{sel.Name} (Copy)",
+                                TypeName = sel.TypeName,
+                                Mesh = sel.Mesh,
+                                OffsetX = sel.OffsetX + dx,
+                                OffsetY = sel.OffsetY + dy,
+                                OffsetZ = sel.OffsetZ + dz,
+                                EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX + dx, sel.OffsetY + dy, sel.OffsetZ + dz)
+                            };
+                            _entities.Add(copy);
+                            PartListView.Items.Add($"{copy.Name} [{copy.TypeName}]");
+                            Rebuild3DScene();
+                            RefreshViews(copy);
+                            Log($"> Copied {sel.Name} by ({dx:F2}, {dy:F2}, {dz:F2})");
+                        }
+                        _interactive.Cancel();
+                    }
+                    break;
+            }
+        }
+
+        private void FinishInteractivePolyline(bool closed)
+        {
+            var pl = new AcDbPolylineCLI(closed: closed);
+            foreach (var p in _interactive.Points)
+                pl.Vertices.Add(new PolylineVertexCLI { X = p.X, Y = p.Y });
+            AddAcDbEntity("Polyline", "Polyline", pl, 0, 0, _interactive.Points[0].Z);
+            _interactive.Cancel();
+            Log($"> PLINE created ({pl.Vertices.Count} vertices, closed={closed}).");
         }
 
         private SceneEntityItem? GetSelectedOrLast()
@@ -481,28 +705,18 @@ namespace MyCAD.CSharp
             switch (cmd)
             {
                 case "LINE":
-                    AddAcDbEntity("Line", "Line", new AcDbLineCLI(new Vec3CLI { X = 0, Y = 0, Z = 0 }, new Vec3CLI { X = 120, Y = 60, Z = 0 }), _nextOffsetX, 0, 0);
-                    _nextOffsetX += 140;
+                    _interactive.Start(InteractiveCommandKind.Line);
+                    Log($"> {_interactive.CurrentPrompt}");
                     break;
                 case "PLINE":
                 case "POLYLINE":
-                    var pl = new AcDbPolylineCLI(closed: true);
-                    pl.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 0 });
-                    pl.Vertices.Add(new PolylineVertexCLI { X = 80, Y = 0 });
-                    pl.Vertices.Add(new PolylineVertexCLI { X = 80, Y = 50 });
-                    pl.Vertices.Add(new PolylineVertexCLI { X = 20, Y = 70 });
-                    AddAcDbEntity("Polyline", "Polyline", pl, _nextOffsetX, 0, 0);
-                    _nextOffsetX += 110;
+                    _interactive.Start(InteractiveCommandKind.Polyline);
+                    Log($"> {_interactive.CurrentPrompt}");
                     break;
                 case "RECT":
                 case "RECTANGLE":
-                    var rect = new AcDbPolylineCLI(closed: true);
-                    rect.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 0 });
-                    rect.Vertices.Add(new PolylineVertexCLI { X = 90, Y = 0 });
-                    rect.Vertices.Add(new PolylineVertexCLI { X = 90, Y = 60 });
-                    rect.Vertices.Add(new PolylineVertexCLI { X = 0, Y = 60 });
-                    AddAcDbEntity("Rectangle", "Polyline", rect, _nextOffsetX, 0, 0);
-                    _nextOffsetX += 110;
+                    _interactive.Start(InteractiveCommandKind.Rectangle);
+                    Log($"> {_interactive.CurrentPrompt}");
                     break;
                 case "POLYGON":
                     var poly = new AcDbPolylineCLI(closed: true);
@@ -515,8 +729,8 @@ namespace MyCAD.CSharp
                     _nextOffsetX += 100;
                     break;
                 case "CIRCLE":
-                    AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(new Vec3CLI(), 35), _nextOffsetX, 0, 0);
-                    _nextOffsetX += 90;
+                    _interactive.Start(InteractiveCommandKind.Circle);
+                    Log($"> {_interactive.CurrentPrompt}");
                     break;
                 case "ARC":
                     AddAcDbEntity("Arc", "Arc", new AcDbArcCLI(new Vec3CLI(), 40, 0, Math.PI * 1.25), _nextOffsetX, 0, 0);
@@ -552,11 +766,27 @@ namespace MyCAD.CSharp
                     var sel = GetSelectedOrLast();
                     if (sel != null)
                     {
-                        sel.OffsetY += 40;
-                        if (sel.Mesh != null) sel.EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX, sel.OffsetY, sel.OffsetZ);
-                        Rebuild3DScene();
-                        RefreshViews(sel);
-                        Log($"> Moved {sel.Name} by (0, +40, 0)");
+                        _interactive.Start(InteractiveCommandKind.Move, 1);
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else
+                    {
+                        Log("> MOVE: No entity selected.");
+                    }
+                    break;
+                }
+                case "COPY":
+                case "CO":
+                {
+                    var sel = GetSelectedOrLast();
+                    if (sel != null)
+                    {
+                        _interactive.Start(InteractiveCommandKind.Copy, 1);
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else
+                    {
+                        Log("> COPY: No entity selected.");
                     }
                     break;
                 }

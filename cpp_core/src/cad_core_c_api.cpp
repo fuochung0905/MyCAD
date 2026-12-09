@@ -12,6 +12,7 @@
 #include "commands/Mirror/MirrorTransformBuilder.h"
 #include "commands/Scale/ScaleTransformBuilder.h"
 #include "commands/Array/ArrayGridBuilder.h"
+#include "commands/CommandLine/CommandLineEngine.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -388,6 +389,53 @@ CAD_API int32_t cad_cmd_array_rect_offsets(
 {
     return MyCAD::Commands::ArrayGridBuilder::ComputeRectangularOffsets(
         rows, cols, row_spacing, col_spacing, out_dx, out_dy, max_count);
+}
+
+CAD_API int32_t cad_cmd_cmdline_resolve_alias(
+    const char* raw_cmd,
+    char* out_buf, int32_t out_cap)
+{
+    if (!out_buf || out_cap <= 0) return 0;
+    std::string resolved = MyCAD::Commands::CommandLineEngine::ResolveAlias(raw_cmd ? raw_cmd : "");
+    size_t len = resolved.size();
+    if (len >= static_cast<size_t>(out_cap)) len = static_cast<size_t>(out_cap) - 1;
+    std::memcpy(out_buf, resolved.data(), len);
+    out_buf[len] = '\0';
+    return static_cast<int32_t>(len);
+}
+
+CAD_API void cad_cmd_cmdline_apply_ortho(
+    float base_x, float base_y, float base_z,
+    float raw_x, float raw_y, float raw_z,
+    float* out_x, float* out_y, float* out_z)
+{
+    MyCAD::Commands::CommandLineEngine::ApplyOrtho(
+        base_x, base_y, base_z, raw_x, raw_y, raw_z, out_x, out_y, out_z);
+}
+
+CAD_API int32_t cad_cmd_cmdline_parse_point(
+    const char* input,
+    float* out_x, float* out_y, float* out_z)
+{
+    return MyCAD::Commands::CommandLineEngine::TryParsePoint(
+        input ? input : "", out_x, out_y, out_z) ? 1 : 0;
+}
+
+CAD_API int32_t cad_cmd_cmdline_resolve_point(
+    const char* input,
+    int32_t has_base,
+    float base_x, float base_y, float base_z,
+    float cursor_x, float cursor_y, float cursor_z,
+    int32_t ortho_enabled,
+    float* out_x, float* out_y, float* out_z)
+{
+    return MyCAD::Commands::CommandLineEngine::TryResolvePointInput(
+        input ? input : "",
+        has_base != 0,
+        base_x, base_y, base_z,
+        cursor_x, cursor_y, cursor_z,
+        ortho_enabled != 0,
+        out_x, out_y, out_z) ? 1 : 0;
 }
 
 } // extern "C"

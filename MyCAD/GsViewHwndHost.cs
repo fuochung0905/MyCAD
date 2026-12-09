@@ -118,6 +118,17 @@ namespace MyCAD.CSharp
 
         // ------------------------------------------------------------ Selection
         public void SetSelectionMode(bool enabled) => _gsView?.SetSelectionMode(enabled);
+        public void SetPickMode(bool enabled) => _gsView?.SetPickMode(enabled);
+        public bool PopPendingPick(out Vec3CLI point)
+        {
+            if (_gsView != null) return _gsView.PopPendingPick(out point);
+            point = default;
+            return false;
+        }
+        public void SetJigRubberBand(bool active, Vec3CLI basePoint, bool ortho, uint rgb) =>
+            _gsView?.SetJigRubberBand(active, basePoint, ortho, rgb);
+        public void SetJigSegments(Vec3CLI[] pts, uint rgb) => _gsView?.SetJigSegments(pts, rgb);
+        public void ClearJig() => _gsView?.ClearJig();
         public int GetSelectedIndex() => _gsView != null ? _gsView.GetSelectedIndex() : -1;
         public void SetSelectedIndex(int index) => _gsView?.SetSelectedIndex(index);
         public int PickAt(int sx, int sy) => _gsView != null ? _gsView.PickAt(sx, sy) : -1;

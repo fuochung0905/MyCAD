@@ -336,6 +336,54 @@ void GsViewCLI::SetSelectionMode(bool enabled)
     if (_ctx) gs_view_set_selection_mode(_ctx, enabled ? 1 : 0);
 }
 
+void GsViewCLI::SetPickMode(bool enabled)
+{
+    if (_ctx) gs_view_set_pick_mode(_ctx, enabled ? 1 : 0);
+}
+
+bool GsViewCLI::PopPendingPick(Vec3CLI% point)
+{
+    if (!_ctx)
+    {
+        point = Vec3CLI();
+        return false;
+    }
+    float x = 0, y = 0, z = 0;
+    if (gs_view_pop_pending_pick(_ctx, &x, &y, &z))
+    {
+        Vec3CLI v;
+        v.X = x; v.Y = y; v.Z = z;
+        point = v;
+        return true;
+    }
+    point = Vec3CLI();
+    return false;
+}
+
+void GsViewCLI::SetJigRubberBand(bool active, Vec3CLI basePoint, bool ortho, System::UInt32 rgb)
+{
+    if (!_ctx) return;
+    ::Vec3 bp{ basePoint.X, basePoint.Y, basePoint.Z };
+    gs_view_set_jig_rubberband(_ctx, active ? 1 : 0, bp, ortho ? 1 : 0, rgb);
+}
+
+void GsViewCLI::SetJigSegments(array<Vec3CLI>^ pts, System::UInt32 rgb)
+{
+    if (!_ctx) return;
+    if (pts == nullptr || pts->Length < 2)
+    {
+        gs_view_clear_jig(_ctx);
+        return;
+    }
+    pin_ptr<Vec3CLI> p = &pts[0];
+    gs_view_set_jig_segments(_ctx, reinterpret_cast<const ::Vec3*>(p), pts->Length, rgb);
+}
+
+void GsViewCLI::ClearJig()
+{
+    if (_ctx) gs_view_clear_jig(_ctx);
+}
+
 int GsViewCLI::GetSelectedIndex()
 {
     return _ctx ? gs_view_get_selected_index(_ctx) : -1;

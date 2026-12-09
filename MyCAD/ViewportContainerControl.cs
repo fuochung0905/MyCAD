@@ -203,17 +203,22 @@ namespace MyCAD.CSharp
         }
 
         /// <summary>Them mesh vao model chung; tra ve index node (dung cho Select/Highlight).</summary>
-        public int AddMeshToScene(CadMeshCLI mesh, float ox = 0, float oy = 0, float oz = 0)
+        public int AddMeshToScene(CadMeshCLI mesh, float ox = 0, float oy = 0, float oz = 0, bool zoomExtents = false)
         {
             int index = _sceneModel.AddMesh(mesh, ox, oy, oz);
-            // Giu hanh vi cu: moi viewport zoom extents sau khi them (chi doi camera, ve tre)
-            foreach (var (_, host) in _viewports) host.ZoomExtents();
+            if (zoomExtents)
+            {
+                foreach (var (_, host) in _viewports) host.ZoomExtents();
+            }
+            else
+            {
+                foreach (var (_, host) in _viewports) host.Invalidate();
+            }
             return index;
         }
 
         private void SyncSceneToAll()
         {
-            // Model da dung chung -> chi can dong bo trang thai hien thi
             foreach (var (_, host) in _viewports)
             {
                 host.SetVisualStyle(_currentStyle);

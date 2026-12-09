@@ -11,4 +11,4 @@ public:
         float* out_dx, float* out_dy, int32_t max_count);
 };
 
-}} // namespace MyCAD::Commands
+}} 

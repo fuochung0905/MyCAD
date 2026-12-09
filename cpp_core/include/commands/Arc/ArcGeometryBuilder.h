@@ -16,4 +16,4 @@ public:
     static Arc3PointResult BuildFromThreePoints(const Vec3& p1, const Vec3& p2, const Vec3& p3);
 };
 
-}} // namespace MyCAD::Commands
+}} 

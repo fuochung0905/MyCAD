@@ -837,17 +837,20 @@
             </DockPanel>
         </Border>
 
-        <!-- 4. Bottom Command Prompt (Green Terminal Text matching Python ConsoleWidget) -->
+        <!-- 4. Bottom Command Prompt (AutoCAD-style Command Line + Keyword Chips) -->
         <Border x:Name="CommandDock" DockPanel.Dock="Bottom" Background="#111317" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="115">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#1D2026" Height="22" Padding="8,2">
-                    <TextBlock Text="Command Prompt" Foreground="#B0BAC9" FontSize="11" FontWeight="SemiBold" />
+                    <TextBlock Text="Command Line" Foreground="#B0BAC9" FontSize="11" FontWeight="SemiBold" />
                 </Border>
-                <Border DockPanel.Dock="Bottom" Background="#16191F" Padding="8,4">
+                <Border DockPanel.Dock="Bottom" Background="#16191F" Padding="8,4" BorderBrush="#262B36" BorderThickness="0,1,0,0">
                     <DockPanel>
-                        <TextBlock Text="Command: " Foreground="#4FC1FF" FontFamily="Consolas" VerticalAlignment="Center" FontWeight="Bold" />
+                        <TextBlock x:Name="CommandPromptLabel" Text="Type a command: " Foreground="#4FC1FF"
+                                   FontFamily="Consolas" VerticalAlignment="Center" FontWeight="Bold" />
+                        <StackPanel x:Name="CommandKeywordPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,6,0" />
                         <TextBox x:Name="CommandInput" Background="#111317" Foreground="#E6EAF0" BorderThickness="0"
-                                 FontFamily="Consolas" FontSize="12" KeyDown="OnCommandInputKeyDown" />
+                                 FontFamily="Consolas" FontSize="12" VerticalContentAlignment="Center"
+                                 PreviewKeyDown="OnCommandInputPreviewKeyDown" KeyDown="OnCommandInputKeyDown" />
                     </DockPanel>
                 </Border>
                 <TextBox x:Name="ConsoleOutput" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
@@ -1029,6 +1032,24 @@
                                 <Border x:Name="SnapBadge" Background="#E61E6E3A" BorderBrush="#4ADE80" BorderThickness="1"
                                         CornerRadius="3" Padding="6,2" Margin="0,0,0,4" Visibility="Collapsed">
                                     <TextBlock x:Name="SnapBadgeText" Text="Endpoint (0.0, 0.0, 0.0)" Foreground="White" FontSize="11" FontWeight="Bold" />
+                                </Border>
+                                <Border x:Name="JigReadoutBadge" Background="Transparent" BorderThickness="0"
+                                        Margin="0,0,0,4" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                            <Border x:Name="JigLengthBadge" Background="#EEFFFFFF" BorderBrush="#0078D7" BorderThickness="1.5"
+                                                    CornerRadius="2" Padding="5,1" Margin="0,0,4,0">
+                                                <TextBlock x:Name="JigLengthText" Text="0.0000" Foreground="#0F172A" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
+                                            </Border>
+                                            <Border x:Name="JigAngleBadge" Background="#CC3B4252" BorderBrush="#94A3B8" BorderThickness="1"
+                                                    CornerRadius="2" Padding="5,1">
+                                                <TextBlock x:Name="JigAngleText" Text="0°" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                        <Border Background="#CC3B4252" BorderBrush="#64748B" BorderThickness="1" CornerRadius="2" Padding="6,2">
+                                            <TextBlock x:Name="JigReadoutText" Text="Specify next point or [Tab: Angle]" Foreground="#F1F5F9" FontFamily="Segoe UI" FontSize="11" />
+                                        </Border>
+                                    </StackPanel>
                                 </Border>
                                 <Border Background="#DD16191F" BorderBrush="#3A404D" BorderThickness="1" CornerRadius="3" Padding="6,3">
                                     <StackPanel>

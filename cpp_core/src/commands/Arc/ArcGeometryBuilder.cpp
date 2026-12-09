@@ -28,4 +28,4 @@ Arc3PointResult ArcGeometryBuilder::BuildFromThreePoints(const Vec3& p1, const V
     return res;
 }
 
-}} // namespace MyCAD::Commands
+}}

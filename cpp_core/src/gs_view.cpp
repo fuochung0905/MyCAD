@@ -153,7 +153,7 @@ constexpr float kDeg2Rad = kPi / 180.0f;
 constexpr float kRad2Deg = 180.0f / kPi;
 constexpr float kDefaultLensMm = 50.0f;      
 constexpr float kFilmDiagonalMm = 42.0f;    
-constexpr float kOsnapAperturePx = 18.0f;
+constexpr float kOsnapAperturePx = 24.0f;
 constexpr float kPickBoxPx = 5.0f;
 struct Vec4 { float x, y, z, w; };
 
@@ -561,6 +561,17 @@ struct GsViewContext {
     bool impliedWindow = false;
     bool polySelecting = false;
     bool selectionMode = true;   // Mac dinh AutoCAD: chuot trai chon doi tuong / quet chon
+    bool pickMode = false;       // Dang ve lenh tuong tac (LINE/CIRCLE...): khong quet chon/orbit khi click trai
+    bool hasPendingPick = false;
+    Vec3 pendingPickWorld{0, 0, 0};
+
+    struct JigOverlayState {
+        bool rubberBand = false;
+        Vec3 basePoint{0, 0, 0};
+        bool ortho = false;
+        uint32_t rgb = 0x00E5FFu;
+        std::vector<Vec3> segmentPairs;
+    } jig;
     int32_t selectTool = GS_SELTOOL_AUTO;
     bool mouseInside = false;
     bool movedDuringPress = false;
@@ -664,13 +675,13 @@ float NiceStep(float x) {
 }
 
 float GridHalfExtent(GsViewContext* ctx) {
+    float span = std::max(200.0f, ctx->cam.fieldH * 2.5f);
     Vec3 mn, mx;
-    float g = 200.0f;
     if (SceneExtents(ctx, mn, mx)) {
         float m = std::max({std::fabs(mn.x), std::fabs(mn.y), std::fabs(mx.x), std::fabs(mx.y)});
-        g = std::max(g, NiceStep(m * 1.2f));
+        span = std::max(span, m * 1.2f);
     }
-    return g;
+    return NiceStep(span);
 }
 
 float Aspect(const GsViewContext* ctx) {
@@ -845,22 +856,37 @@ const float kLodColors[4][3] = {
 
 void DrawGrid(GsViewContext* ctx) {
     if (!ctx->gridVisible) return;
-    float g = GridHalfExtent(ctx);
-    float step = g / 20.0f;
+    float step = NiceStep(std::max(1.0f, ctx->cam.fieldH / 16.0f));
+    float majorStep = step * 5.0f;
+    float halfSpan = step * 25.0f;
+    float cx = std::floor(ctx->cam.target.x / majorStep) * majorStep;
+    float cy = std::floor(ctx->cam.target.y / majorStep) * majorStep;
+    float xMin = cx - halfSpan, xMax = cx + halfSpan;
+    float yMin = cy - halfSpan, yMax = cy + halfSpan;
+
     glDisable(GL_LIGHTING);
     glLineWidth(1.0f);
     glBegin(GL_LINES);
-    for (int i = -20; i <= 20; ++i) {
-        if (i == 0) continue;
-        if (i % 5 == 0) glColor3f(0.22f, 0.27f, 0.33f);
-        else glColor3f(0.16f, 0.20f, 0.25f);
-        float p = i * step;
-        glVertex3f(-g, p, 0.0f); glVertex3f(g, p, 0.0f);
-        glVertex3f(p, -g, 0.0f); glVertex3f(p, g, 0.0f);
+    for (int i = -25; i <= 25; ++i) {
+        float gx = cx + i * step;
+        float gy = cy + i * step;
+        if (std::fabs(gx) > 1e-3f) {
+            bool majorX = (static_cast<int>(std::llround(gx / step)) % 5) == 0;
+            if (majorX) glColor3f(0.22f, 0.27f, 0.33f);
+            else        glColor3f(0.16f, 0.20f, 0.25f);
+            glVertex3f(gx, yMin, 0.0f); glVertex3f(gx, yMax, 0.0f);
+        }
+        if (std::fabs(gy) > 1e-3f) {
+            bool majorY = (static_cast<int>(std::llround(gy / step)) % 5) == 0;
+            if (majorY) glColor3f(0.22f, 0.27f, 0.33f);
+            else        glColor3f(0.16f, 0.20f, 0.25f);
+            glVertex3f(xMin, gy, 0.0f); glVertex3f(xMax, gy, 0.0f);
+        }
     }
-    glColor3f(0.68f, 0.24f, 0.26f); glVertex3f(-g, 0.0f, 0.0f); glVertex3f(g, 0.0f, 0.0f);
-    glColor3f(0.24f, 0.65f, 0.32f); glVertex3f(0.0f, -g, 0.0f); glVertex3f(0.0f, g, 0.0f);
-    glColor3f(0.25f, 0.55f, 0.98f); glVertex3f(0.0f, 0.0f, 0.0f); glVertex3f(0.0f, 0.0f, g * 0.6f);
+    float axisSpan = std::max({ halfSpan, std::fabs(xMin), std::fabs(xMax), std::fabs(yMin), std::fabs(yMax) });
+    glColor3f(0.68f, 0.24f, 0.26f); glVertex3f(-axisSpan, 0.0f, 0.0f); glVertex3f(axisSpan, 0.0f, 0.0f);
+    glColor3f(0.24f, 0.65f, 0.32f); glVertex3f(0.0f, -axisSpan, 0.0f); glVertex3f(0.0f, axisSpan, 0.0f);
+    glColor3f(0.25f, 0.55f, 0.98f); glVertex3f(0.0f, 0.0f, 0.0f); glVertex3f(0.0f, 0.0f, axisSpan * 0.6f);
     glEnd();
 }
 
@@ -1344,18 +1370,106 @@ void DrawOverlay2D(GsViewContext* ctx, const GsFrame& fr) {
         glEnd();
     }
 
+    if (ctx->jig.rubberBand && ctx->mouseInside && !ctx->orbiting && !ctx->panning) {
+        Vec3 endPt = (ctx->snapType != 0) ? ctx->snapWorld : ctx->cursorWorld;
+        if (ctx->jig.ortho) {
+            float dx = std::fabs(endPt.x - ctx->jig.basePoint.x);
+            float dy = std::fabs(endPt.y - ctx->jig.basePoint.y);
+            if (dx >= dy) { endPt.y = ctx->jig.basePoint.y; endPt.z = ctx->jig.basePoint.z; }
+            else          { endPt.x = ctx->jig.basePoint.x; endPt.z = ctx->jig.basePoint.z; }
+        }
+        float x0, y0, x1, y1;
+        if (WorldToScreen(fr, ctx->jig.basePoint, x0, y0) && WorldToScreen(fr, endPt, x1, y1)) {
+            float r, g, b; ColorRGB(ctx->jig.rgb, r, g, b);
+            glColor3f(r, g, b);
+            glLineWidth(1.6f);
+            glBegin(GL_LINES);
+            glVertex2f(x0, y0); glVertex2f(x1, y1);
+            glEnd();
+            glLineWidth(1.0f);
+        }
+    }
+
+    if (ctx->jig.segmentPairs.size() >= 2) {
+        float r, g, b; ColorRGB(ctx->jig.rgb, r, g, b);
+        glColor3f(r, g, b);
+        glLineWidth(1.6f);
+        glBegin(GL_LINES);
+        for (size_t i = 0; i + 1 < ctx->jig.segmentPairs.size(); i += 2) {
+            float x0, y0, x1, y1;
+            if (WorldToScreen(fr, ctx->jig.segmentPairs[i], x0, y0) &&
+                WorldToScreen(fr, ctx->jig.segmentPairs[i + 1], x1, y1)) {
+                glVertex2f(x0, y0); glVertex2f(x1, y1);
+            }
+        }
+        glEnd();
+        glLineWidth(1.0f);
+    }
+
+    // 3D UCS Triad at World Origin (0,0,0) in 3D views
+    if (std::fabs(fr.b.f.z) < 0.98f) {
+        float ox, oy;
+        if (WorldToScreen(fr, Vec3(0, 0, 0), ox, oy)) {
+            float depth0 = std::max(1e-3f, (Vec3(0, 0, 0) - fr.eye).dot(fr.b.f));
+            float ppu = std::max(0.01f, PixelsPerUnit(fr, depth0));
+            float axisLen = 42.0f / ppu;
+            float xEndX, xEndY, yEndX, yEndY, zEndX, zEndY;
+            glLineWidth(1.8f);
+            glBegin(GL_LINES);
+            if (WorldToScreen(fr, Vec3(axisLen, 0, 0), xEndX, xEndY)) {
+                glColor3f(0.95f, 0.30f, 0.30f); glVertex2f(ox, oy); glVertex2f(xEndX, xEndY);
+            }
+            if (WorldToScreen(fr, Vec3(0, axisLen, 0), yEndX, yEndY)) {
+                glColor3f(0.30f, 0.90f, 0.40f); glVertex2f(ox, oy); glVertex2f(yEndX, yEndY);
+            }
+            if (WorldToScreen(fr, Vec3(0, 0, axisLen), zEndX, zEndY)) {
+                glColor3f(0.35f, 0.62f, 0.98f); glVertex2f(ox, oy); glVertex2f(zEndX, zEndY);
+            }
+            glEnd();
+            glLineWidth(1.0f);
+        }
+    }
+
     if (ctx->mouseInside && !ctx->orbiting && !ctx->panning) {
         float mx = static_cast<float>(ctx->lastMouse.x);
         float my = static_cast<float>(ctx->lastMouse.y);
-        glColor3f(0.75f, 0.78f, 0.82f);
-        glLineWidth(1.0f);
-        glBegin(GL_LINES);
-        glVertex2f(0.0f, my); glVertex2f(static_cast<float>(w), my);
-        glVertex2f(mx, 0.0f); glVertex2f(mx, static_cast<float>(h));
-        glEnd();
+        float cx = (ctx->snapType != 0) ? static_cast<float>(ctx->snapScreen.x) : mx;
+        float cy = (ctx->snapType != 0) ? static_cast<float>(ctx->snapScreen.y) : my;
+
+        if (std::fabs(fr.b.f.z) < 0.98f) {
+            // AutoCAD 3D Crosshair: X (Red), Y (Green), Z (Blue) arms in 3D space
+            Vec3 cw = ctx->cursorWorld;
+            float depthCw = std::max(1e-3f, (cw - fr.eye).dot(fr.b.f));
+            float ppu = std::max(0.01f, PixelsPerUnit(fr, depthCw));
+            float armW = 34.0f / ppu;
+            auto drawAxis3D = [&](const Vec3& dir, float r, float g, float b) {
+                float sx0, sy0, sx1, sy1;
+                if (WorldToScreen(fr, cw - dir * armW, sx0, sy0) &&
+                    WorldToScreen(fr, cw + dir * armW, sx1, sy1)) {
+                    glColor3f(r, g, b);
+                    glBegin(GL_LINES);
+                    glVertex2f(sx0, sy0); glVertex2f(sx1, sy1);
+                    glEnd();
+                }
+            };
+            glLineWidth(1.2f);
+            drawAxis3D(Vec3(1, 0, 0), 0.95f, 0.30f, 0.30f);
+            drawAxis3D(Vec3(0, 1, 0), 0.30f, 0.90f, 0.40f);
+            drawAxis3D(Vec3(0, 0, 1), 0.35f, 0.62f, 0.98f);
+            glLineWidth(1.0f);
+        } else {
+            glColor3f(0.75f, 0.78f, 0.82f);
+            glLineWidth(1.0f);
+            glBegin(GL_LINES);
+            glVertex2f(0.0f, cy); glVertex2f(static_cast<float>(w), cy);
+            glVertex2f(cx, 0.0f); glVertex2f(cx, static_cast<float>(h));
+            glEnd();
+        }
+
+        glColor3f(0.85f, 0.88f, 0.92f);
         glBegin(GL_LINE_LOOP);
-        glVertex2f(mx - 4.0f, my - 4.0f); glVertex2f(mx + 4.0f, my - 4.0f);
-        glVertex2f(mx + 4.0f, my + 4.0f); glVertex2f(mx - 4.0f, my + 4.0f);
+        glVertex2f(cx - 4.0f, cy - 4.0f); glVertex2f(cx + 4.0f, cy - 4.0f);
+        glVertex2f(cx + 4.0f, cy + 4.0f); glVertex2f(cx - 4.0f, cy + 4.0f);
         glEnd();
 
         if (ctx->snapType != 0) {
@@ -1930,7 +2044,9 @@ void UpdateCursorAndSnap(GsViewContext* ctx, int mx, int my) {
     const float fx = static_cast<float>(mx), fy = static_cast<float>(my);
     Vec3 o, d;
     ScreenRay(fr, fx, fy, o, d);
-    if (std::fabs(d.z) > 1e-5f && (-o.z / d.z) > 0.0f) ctx->cursorWorld = o + d * (-o.z / d.z);
+    bool useGroundPlane = (std::fabs(fr.b.f.z) >= 0.25f) && (std::fabs(d.z) > 0.15f);
+    float tGround = useGroundPlane ? (-o.z / d.z) : -1.0f;
+    if (tGround > 0.0f && tGround < fr.D * 5.0f) ctx->cursorWorld = o + d * tGround;
     else ctx->cursorWorld = ScreenToTargetPlane(fr, ctx->cam, fx, fy);
 
     ctx->snapType = 0;
@@ -1942,17 +2058,22 @@ void UpdateCursorAndSnap(GsViewContext* ctx, int mx, int my) {
     if (nodeCount > 1000 || ctx->mainModel->batch.edges.size() > 8000) return;
 
     float best = kOsnapAperturePx * kOsnapAperturePx;
-    int checkedVerts = 0;
+    int checkedEdges = 0;
 
     auto consider = [&](const Vec3& p, int type) {
         float sx, sy;
         if (!WorldToScreen(fr, p, sx, sy)) return;
         float d2 = (sx - fx) * (sx - fx) + (sy - fy) * (sy - fy);
-        if (d2 < best) {
+        // Endpoint (type 1) uu tien hon Midpoint (type 2) trong vung 14px
+        bool preferEndpoint = (type == 1 && ctx->snapType == 2 && d2 < 14.0f * 14.0f);
+        if (d2 < best || preferEndpoint) {
             best = d2; ctx->snapType = type; ctx->snapWorld = p;
             ctx->snapScreen = { static_cast<LONG>(std::lround(sx)), static_cast<LONG>(std::lround(sy)) };
         }
     };
+    if (ctx->jig.rubberBand) {
+        consider(ctx->jig.basePoint, 1);
+    }
     for (const auto& up : ctx->mainModel->nodes) {
         const GsNode& node = *up;
         if (node.hidden) continue;
@@ -1967,9 +2088,9 @@ void UpdateCursorAndSnap(GsViewContext* ctx, int mx, int my) {
             consider(p0, 1);
             consider(p1, 1);
             consider((p0 + p1) * 0.5f, 2);
-            if (++checkedVerts > 1024) break;
+            if (++checkedEdges > 16384) break;
         }
-        if (checkedVerts > 1024) break;
+        if (checkedEdges > 16384) break;
     }
     if (ctx->snapType != 0) ctx->cursorWorld = ctx->snapWorld;
 }
@@ -2097,6 +2218,17 @@ LRESULT CALLBACK GsViewWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             return 0;
         case WM_LBUTTONDOWN:
             if (ctx) {
+                if (ctx->pickMode) {
+                    int mx = static_cast<short>(LOWORD(lParam));
+                    int my = static_cast<short>(HIWORD(lParam));
+                    ctx->lastMouse.x = mx;
+                    ctx->lastMouse.y = my;
+                    UpdateCursorAndSnap(ctx, mx, my);
+                    ctx->pendingPickWorld = ctx->cursorWorld;
+                    ctx->hasPendingPick = true;
+                    InvalidateOverlay(ctx);
+                    return 0;
+                }
                 SetFocus(hwnd);
                 SetCapture(hwnd);
                 ctx->pressMouse.x = static_cast<short>(LOWORD(lParam));
@@ -2509,6 +2641,62 @@ CAD_API int32_t gs_view_get_render_mode(void* raw) {
 CAD_API void gs_view_set_selection_mode(void* raw, int32_t enabled) {
     auto* ctx = Ctx(raw);
     if (ctx) ctx->selectionMode = (enabled != 0);
+}
+
+CAD_API void gs_view_set_pick_mode(void* raw, int32_t enabled) {
+    auto* ctx = Ctx(raw);
+    if (!ctx) return;
+    ctx->pickMode = (enabled != 0);
+    if (!ctx->pickMode) ctx->hasPendingPick = false;
+    if (ctx->pickMode) {
+        ctx->selecting = false;
+        ctx->impliedWindow = false;
+        ctx->polySelecting = false;
+        ctx->orbiting = false;
+        InvalidateOverlay(ctx);
+    }
+}
+
+CAD_API int32_t gs_view_pop_pending_pick(void* raw, float* out_x, float* out_y, float* out_z) {
+    auto* ctx = Ctx(raw);
+    if (!ctx || !ctx->hasPendingPick) return 0;
+    ctx->hasPendingPick = false;
+    if (out_x) *out_x = ctx->pendingPickWorld.x;
+    if (out_y) *out_y = ctx->pendingPickWorld.y;
+    if (out_z) *out_z = ctx->pendingPickWorld.z;
+    return 1;
+}
+
+CAD_API void gs_view_set_jig_rubberband(void* raw, int32_t active, Vec3 base_pt, int32_t ortho, uint32_t rgb) {
+    auto* ctx = Ctx(raw);
+    if (!ctx) return;
+    ctx->jig.rubberBand = (active != 0);
+    ctx->jig.basePoint = base_pt;
+    ctx->jig.ortho = (ortho != 0);
+    ctx->jig.rgb = rgb;
+    if (ctx->jig.rubberBand) ctx->jig.segmentPairs.clear();
+    InvalidateOverlay(ctx);
+}
+
+CAD_API void gs_view_set_jig_segments(void* raw, const Vec3* pts, int32_t point_count, uint32_t rgb) {
+    auto* ctx = Ctx(raw);
+    if (!ctx) return;
+    ctx->jig.rubberBand = false;
+    ctx->jig.rgb = rgb;
+    ctx->jig.segmentPairs.clear();
+    if (pts && point_count >= 2) {
+        ctx->jig.segmentPairs.assign(pts, pts + point_count);
+    }
+    InvalidateOverlay(ctx);
+}
+
+CAD_API void gs_view_clear_jig(void* raw) {
+    auto* ctx = Ctx(raw);
+    if (!ctx) return;
+    if (!ctx->jig.rubberBand && ctx->jig.segmentPairs.empty()) return;
+    ctx->jig.rubberBand = false;
+    ctx->jig.segmentPairs.clear();
+    InvalidateOverlay(ctx);
 }
 
 CAD_API int32_t gs_view_get_selected_index(void* raw) {

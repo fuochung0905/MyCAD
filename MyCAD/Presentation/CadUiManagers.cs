@@ -377,6 +377,13 @@ namespace MyCAD.CSharp.Presentation
             ["ARRAYRECT"] = "ARRAY",
             ["SC"] = "SCALE",
             ["O"] = "OFFSET",
+            ["H"] = "HATCH",
+            ["TR"] = "TRIM",
+            ["EX"] = "EXTEND",
+            ["F"] = "FILLET",
+            ["CHA"] = "CHAMFER",
+            ["X"] = "EXPLODE",
+            ["MA"] = "MATCHPROP",
             ["E"] = "ERASE",
             ["U"] = "UNDO",
             ["P"] = "PAN",
@@ -413,9 +420,8 @@ namespace MyCAD.CSharp.Presentation
 
         public string ResolveCommand(string raw)
         {
-            string cmd = (raw ?? "").Trim().ToUpperInvariant();
+            string cmd = CommandLineCLI.ResolveAlias(raw ?? "");
             if (string.IsNullOrEmpty(cmd)) return "";
-            if (_aliases.TryGetValue(cmd, out var resolved)) cmd = resolved;
             History.Add(cmd);
             LastCommand = cmd;
             return cmd;

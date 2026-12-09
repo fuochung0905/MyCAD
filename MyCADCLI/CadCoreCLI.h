@@ -212,6 +212,11 @@ namespace NativeCLI {
         void SetMeshRaw(array<float>^ vertices, array<float>^ normals, array<int>^ triangles, array<int>^ edges);
         void SetVisualStyle(GsVisualStyle style);
         void SetSelectionMode(bool enabled);
+        void SetPickMode(bool enabled);
+        bool PopPendingPick([System::Runtime::InteropServices::Out] Vec3CLI% point);
+        void SetJigRubberBand(bool active, Vec3CLI basePoint, bool ortho, System::UInt32 rgb);
+        void SetJigSegments(array<Vec3CLI>^ pts, System::UInt32 rgb);
+        void ClearJig();
         int GetSelectedIndex();
         void SetSelectedIndex(int index);
         int PickAt(int screenX, int screenY);

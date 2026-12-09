@@ -190,4 +190,29 @@ CAD_API int32_t cad_cmd_array_rect_offsets(
     float* out_dx, float* out_dy, int32_t max_count
 );
 
+CAD_API int32_t cad_cmd_cmdline_resolve_alias(
+    const char* raw_cmd,
+    char* out_buf, int32_t out_cap
+);
+
+CAD_API void cad_cmd_cmdline_apply_ortho(
+    float base_x, float base_y, float base_z,
+    float raw_x, float raw_y, float raw_z,
+    float* out_x, float* out_y, float* out_z
+);
+
+CAD_API int32_t cad_cmd_cmdline_parse_point(
+    const char* input,
+    float* out_x, float* out_y, float* out_z
+);
+
+CAD_API int32_t cad_cmd_cmdline_resolve_point(
+    const char* input,
+    int32_t has_base,
+    float base_x, float base_y, float base_z,
+    float cursor_x, float cursor_y, float cursor_z,
+    int32_t ortho_enabled,
+    float* out_x, float* out_y, float* out_z
+);
+
 } // extern "C"

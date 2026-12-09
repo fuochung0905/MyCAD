@@ -1,0 +1,864 @@
+using System;
+using System.Collections.Generic;
+using MyCAD.CSharp.Commands.Arc;
+using MyCAD.CSharp.Commands.Modify2D;
+using MyCAD.NativeCLI;
+
+namespace MyCAD.CSharp.Presentation
+{
+    public enum SamplerStatus
+    {
+        OK,
+        NoChange,
+        Cancel
+    }
+
+    public enum PromptStatus
+    {
+        OK,
+        Cancel,
+        Keyword,
+        None
+    }
+
+    public sealed class PromptPointResult
+    {
+        public PromptStatus Status { get; init; }
+        public Vec3CLI Value { get; init; }
+        public string StringResult { get; init; } = string.Empty;
+    }
+
+    public sealed class JigPromptPointOptions
+    {
+        public string Message { get; set; } = string.Empty;
+        public Vec3CLI BasePoint { get; set; }
+        public bool UseBasePoint { get; set; }
+        public List<string> Keywords { get; } = new();
+    }
+
+    public sealed class JigPrompts
+    {
+        public Vec3CLI CursorPoint { get; set; }
+        public bool HasCursorPoint { get; set; }
+        public string? PendingKeyword { get; set; }
+
+        public PromptPointResult AcquirePoint(JigPromptPointOptions options)
+        {
+            if (!string.IsNullOrEmpty(PendingKeyword))
+            {
+                return new PromptPointResult
+                {
+                    Status = PromptStatus.Keyword,
+                    StringResult = PendingKeyword
+                };
+            }
+
+            if (!HasCursorPoint)
+            {
+                return new PromptPointResult { Status = PromptStatus.None };
+            }
+
+            return new PromptPointResult
+            {
+                Status = PromptStatus.OK,
+                Value = CursorPoint
+            };
+        }
+    }
+
+    /// <summary>
+    /// AutoCAD-style interactive Jig base class using Sampler() + Update().
+    /// </summary>
+    public abstract class CadJig
+    {
+        protected const double SampleTolerance = 1e-4;
+
+        protected abstract SamplerStatus Sampler(JigPrompts prompts);
+        protected abstract bool Update();
+
+        public SamplerStatus RunSampler(JigPrompts prompts) => Sampler(prompts);
+        public bool RunUpdate() => Update();
+
+        public abstract IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities();
+
+        public virtual IEnumerable<(CadMeshCLI Mesh, Vec3CLI Offset, uint ColorRgb)> GetPreviewMeshes()
+        {
+            foreach (var (entity, colorRgb) in GetPreviewEntities())
+            {
+                var mesh = entity.ToMesh();
+                if (mesh != null)
+                    yield return (mesh, new Vec3CLI(), colorRgb);
+            }
+        }
+
+        public virtual bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            distance = 0;
+            angleDeg = 0;
+            return false;
+        }
+
+        protected static bool PointsEqual(Vec3CLI a, Vec3CLI b)
+        {
+            double dx = a.X - b.X;
+            double dy = a.Y - b.Y;
+            double dz = a.Z - b.Z;
+            return (dx * dx + dy * dy + dz * dz) < (SampleTolerance * SampleTolerance);
+        }
+
+        protected static void ComputeDistanceAndAngle(Vec3CLI from, Vec3CLI to, out double distance, out double angleDeg)
+        {
+            double dx = to.X - from.X;
+            double dy = to.Y - from.Y;
+            double dz = to.Z - from.Z;
+            distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            angleDeg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            if (angleDeg < 0) angleDeg += 360.0;
+        }
+    }
+
+    /// <summary>
+    /// AutoCAD EntityJig equivalent wrapping a single preview AcDbEntityCLI.
+    /// </summary>
+    public abstract class EntityJig : CadJig
+    {
+        public AcDbEntityCLI Entity { get; protected set; }
+        public uint PreviewColorRgb { get; set; } = 0x00E5FFu;
+
+        protected EntityJig(AcDbEntityCLI entity)
+        {
+            Entity = entity;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            yield return (Entity, PreviewColorRgb);
+        }
+    }
+
+    public sealed class LineJig : EntityJig
+    {
+        private Vec3CLI _startPoint;
+        private Vec3CLI _endPoint;
+        private bool _hasSample;
+
+        public Vec3CLI StartPoint
+        {
+            get => _startPoint;
+            set
+            {
+                _startPoint = value;
+                _hasSample = false;
+            }
+        }
+
+        public Vec3CLI EndPoint => _endPoint;
+
+        public LineJig(Vec3CLI startPoint)
+            : base(new AcDbLineCLI(startPoint, startPoint))
+        {
+            _startPoint = startPoint;
+            _endPoint = startPoint;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var opts = new JigPromptPointOptions
+            {
+                Message = "Specify next point:",
+                BasePoint = _startPoint,
+                UseBasePoint = true
+            };
+            var res = prompts.AcquirePoint(opts);
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_endPoint, res.Value)) return SamplerStatus.NoChange;
+
+            _endPoint = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            if (InteractiveCommandSession.Distance(_startPoint, _endPoint) < 1e-4)
+                return false;
+
+            var line = (AcDbLineCLI)Entity;
+            line.StartPoint = _startPoint;
+            line.EndPoint = _endPoint;
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_startPoint, _endPoint, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class CircleJig : EntityJig
+    {
+        private readonly Vec3CLI _center;
+        private Vec3CLI _edgePoint;
+        private bool _hasSample;
+        public bool DiameterMode { get; set; }
+
+        public CircleJig(Vec3CLI center)
+            : base(new AcDbCircleCLI(center, 0.01))
+        {
+            _center = center;
+            _edgePoint = center;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var opts = new JigPromptPointOptions
+            {
+                Message = DiameterMode ? "Specify diameter:" : "Specify radius:",
+                BasePoint = _center,
+                UseBasePoint = true
+            };
+            var res = prompts.AcquirePoint(opts);
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_edgePoint, res.Value)) return SamplerStatus.NoChange;
+
+            _edgePoint = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            double dist = InteractiveCommandSession.Distance(_center, _edgePoint);
+            double radius = DiameterMode ? dist * 0.5 : dist;
+            if (radius < 1e-4) return false;
+
+            var circle = (AcDbCircleCLI)Entity;
+            circle.Center = _center;
+            circle.Radius = radius;
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_center, _edgePoint, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class RectangleJig : EntityJig
+    {
+        private readonly Vec3CLI _firstCorner;
+        private Vec3CLI _otherCorner;
+        private bool _hasSample;
+
+        public RectangleJig(Vec3CLI firstCorner)
+            : base(new AcDbPolylineCLI(closed: true))
+        {
+            _firstCorner = firstCorner;
+            _otherCorner = firstCorner;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify other corner point:",
+                BasePoint = _firstCorner,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_otherCorner, res.Value)) return SamplerStatus.NoChange;
+
+            _otherCorner = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            if (Math.Abs(_otherCorner.X - _firstCorner.X) < 1e-4 &&
+                Math.Abs(_otherCorner.Y - _firstCorner.Y) < 1e-4)
+                return false;
+
+            var poly = (AcDbPolylineCLI)Entity;
+            poly.Elevation = _firstCorner.Z;
+            poly.Vertices.Clear();
+            poly.Vertices.Add(new PolylineVertexCLI { X = _firstCorner.X, Y = _firstCorner.Y });
+            poly.Vertices.Add(new PolylineVertexCLI { X = _otherCorner.X, Y = _firstCorner.Y });
+            poly.Vertices.Add(new PolylineVertexCLI { X = _otherCorner.X, Y = _otherCorner.Y });
+            poly.Vertices.Add(new PolylineVertexCLI { X = _firstCorner.X, Y = _otherCorner.Y });
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_firstCorner, _otherCorner, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class ArcJig : CadJig
+    {
+        private readonly Vec3CLI _p1;
+        private readonly Vec3CLI? _p2;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+        private AcDbEntityCLI? _preview;
+
+        public ArcJig(Vec3CLI p1, Vec3CLI? p2 = null)
+        {
+            _p1 = p1;
+            _p2 = p2;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var basePt = _p2 ?? _p1;
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = _p2.HasValue ? "Specify end point of arc:" : "Specify second point of arc:",
+                BasePoint = basePt,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            if (!_p2.HasValue)
+            {
+                if (InteractiveCommandSession.Distance(_p1, _cursor) < 1e-4) return false;
+                _preview = new AcDbLineCLI(_p1, _cursor);
+                return true;
+            }
+
+            if (InteractiveCommandSession.Distance(_p2.Value, _cursor) < 1e-4) return false;
+            _preview = ArcCommandService.BuildArcOrFallbackLine(_p1, _p2.Value, _cursor, out _);
+            return _preview != null;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            if (_preview != null)
+                yield return (_preview, 0x00E5FFu);
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_p2 ?? _p1, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class PolygonJig : EntityJig
+    {
+        private readonly Vec3CLI _center;
+        private readonly int _sides;
+        private readonly bool _circumscribed;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+
+        public PolygonJig(Vec3CLI center, int sides, bool circumscribed)
+            : base(Modify2DService.BuildPolygon(center, 1.0, sides, circumscribed))
+        {
+            _center = center;
+            _sides = sides;
+            _circumscribed = circumscribed;
+            _cursor = center;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify radius of circle:",
+                BasePoint = _center,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            double dx = _cursor.X - _center.X;
+            double dy = _cursor.Y - _center.Y;
+            double r = Math.Sqrt(dx * dx + dy * dy);
+            if (r < 1e-4) return false;
+
+            double rot = Math.Atan2(dy, dx);
+            Entity = Modify2DService.BuildPolygon(_center, r, _sides, _circumscribed, rot);
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample) { distance = 0; angleDeg = 0; return false; }
+            ComputeDistanceAndAngle(_center, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class EllipseJig : EntityJig
+    {
+        private readonly Vec3CLI _center;
+        private readonly double _majorRadius;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+
+        public EllipseJig(Vec3CLI axisP1, Vec3CLI axisP2)
+            : base(new AcDbEllipseCLI(
+                new Vec3CLI
+                {
+                    X = (axisP1.X + axisP2.X) * 0.5f,
+                    Y = (axisP1.Y + axisP2.Y) * 0.5f,
+                    Z = (axisP1.Z + axisP2.Z) * 0.5f
+                },
+                Math.Max(0.1, InteractiveCommandSession.Distance(axisP1, axisP2) * 0.5),
+                Math.Max(0.05, InteractiveCommandSession.Distance(axisP1, axisP2) * 0.25)))
+        {
+            _center = ((AcDbEllipseCLI)Entity).Center;
+            _majorRadius = ((AcDbEllipseCLI)Entity).MajorRadius;
+            _cursor = _center;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify distance to other axis:",
+                BasePoint = _center,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            double minorR = InteractiveCommandSession.Distance(_center, _cursor);
+            if (minorR < 1e-4) return false;
+
+            var el = (AcDbEllipseCLI)Entity;
+            el.Center = _center;
+            el.MajorRadius = _majorRadius;
+            el.MinorRadius = minorR;
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample) { distance = 0; angleDeg = 0; return false; }
+            ComputeDistanceAndAngle(_center, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class OffsetJig : CadJig
+    {
+        private readonly AcDbEntityCLI _source;
+        private readonly double _distance;
+        private Vec3CLI _sidePoint;
+        private bool _hasSample;
+        private AcDbEntityCLI? _preview;
+
+        public OffsetJig(AcDbEntityCLI source, double distance)
+        {
+            _source = source;
+            _distance = distance;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify point on side to offset:"
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_sidePoint, res.Value)) return SamplerStatus.NoChange;
+
+            _sidePoint = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            _preview = Modify2DService.BuildOffsetPreview(_source, _distance, _sidePoint);
+            return _preview != null;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            if (_preview != null)
+                yield return (_preview, 0x00E5FFu);
+        }
+    }
+
+    public sealed class DimPreviewJig : EntityJig
+    {
+        private readonly string _dimKind;
+        private readonly Vec3CLI _p1;
+        private readonly Vec3CLI _p2;
+        private Vec3CLI _dimPt;
+        private bool _hasSample;
+
+        public DimPreviewJig(string dimKind, Vec3CLI p1, Vec3CLI p2)
+            : base(new AcDbDimensionCLI(dimKind, p1, p2, p2, $"{InteractiveCommandSession.Distance(p1, p2):F2}"))
+        {
+            _dimKind = dimKind;
+            _p1 = p1;
+            _p2 = p2;
+            _dimPt = p2;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify dimension line location:",
+                BasePoint = _p2,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_dimPt, res.Value)) return SamplerStatus.NoChange;
+
+            _dimPt = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            double val = _dimKind == "Linear"
+                ? (Math.Abs(_dimPt.X - _p2.X) > Math.Abs(_dimPt.Y - _p2.Y) ? Math.Abs(_p2.Y - _p1.Y) : Math.Abs(_p2.X - _p1.X))
+                : InteractiveCommandSession.Distance(_p1, _p2);
+
+            var dim = (AcDbDimensionCLI)Entity;
+            dim.DimLinePoint = _dimPt;
+            dim.DimensionText = $"{val:F2}";
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            ComputeDistanceAndAngle(_p1, _p2, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class TransformPreviewJig : CadJig
+    {
+        private readonly Vec3CLI _basePoint;
+        private readonly IReadOnlyList<(CadMeshCLI Mesh, float Ox, float Oy, float Oz)> _items;
+        private readonly AcDbLineCLI _rubberBand;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+        private float _dx, _dy, _dz;
+
+        public TransformPreviewJig(
+            Vec3CLI basePoint,
+            IReadOnlyList<(CadMeshCLI Mesh, float Ox, float Oy, float Oz)> items)
+        {
+            _basePoint = basePoint;
+            _items = items;
+            _cursor = basePoint;
+            _rubberBand = new AcDbLineCLI(basePoint, basePoint);
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify second point:",
+                BasePoint = _basePoint,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            _dx = _cursor.X - _basePoint.X;
+            _dy = _cursor.Y - _basePoint.Y;
+            _dz = _cursor.Z - _basePoint.Z;
+            _rubberBand.StartPoint = _basePoint;
+            _rubberBand.EndPoint = _cursor;
+            return true;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            yield return (_rubberBand, 0xFFB020u);
+        }
+
+        public override IEnumerable<(CadMeshCLI Mesh, Vec3CLI Offset, uint ColorRgb)> GetPreviewMeshes()
+        {
+            var rbMesh = _rubberBand.ToMesh();
+            if (rbMesh != null)
+                yield return (rbMesh, new Vec3CLI(), 0xFFB020u);
+
+            int maxPreview = Math.Min(_items.Count, 8);
+            int totalFloats = 0;
+            for (int i = 0; i < maxPreview; i++)
+            {
+                var item = _items[i];
+                totalFloats += item.Mesh.Vertices?.Length ?? 0;
+                if (totalFloats > 30000) break; // Keep Move/Copy Jig at 60 FPS on heavy scenes
+                yield return (
+                    item.Mesh,
+                    new Vec3CLI { X = item.Ox + _dx, Y = item.Oy + _dy, Z = item.Oz + _dz },
+                    0x00E5FFu);
+            }
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample) { distance = 0; angleDeg = 0; return false; }
+            ComputeDistanceAndAngle(_basePoint, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    public sealed class RubberBandJig : EntityJig
+    {
+        private readonly Vec3CLI _basePoint;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+
+        public RubberBandJig(Vec3CLI basePoint, uint colorRgb = 0xFFB020u)
+            : base(new AcDbLineCLI(basePoint, basePoint))
+        {
+            _basePoint = basePoint;
+            _cursor = basePoint;
+            PreviewColorRgb = colorRgb;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = "Specify second point:",
+                BasePoint = _basePoint,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            if (InteractiveCommandSession.Distance(_basePoint, _cursor) < 1e-4)
+                return false;
+
+            var line = (AcDbLineCLI)Entity;
+            line.StartPoint = _basePoint;
+            line.EndPoint = _cursor;
+            return true;
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_basePoint, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Renders CadJig preview entities into a dedicated non-selectable DirectTopmost GsModelCLI overlay.
+    /// </summary>
+    public sealed class JigOverlayController : IDisposable
+    {
+        private readonly GsModelCLI _overlayModel;
+        private GsViewHwndHost? _attachedViewport;
+        private bool _disposed;
+
+        public JigOverlayController()
+        {
+            _overlayModel = new GsModelCLI(GsModelRenderType.DirectTopmost)
+            {
+                Selectable = false
+            };
+            _overlayModel.SetViewExtentsCalculation(false);
+        }
+
+        public void Attach(GsViewHwndHost? viewport)
+        {
+            if (_disposed || ReferenceEquals(_attachedViewport, viewport)) return;
+            Detach();
+            _attachedViewport = viewport;
+            _attachedViewport?.AddOverlayModel(_overlayModel);
+        }
+
+        public void Detach()
+        {
+            if (_attachedViewport != null)
+            {
+                _attachedViewport.RemoveOverlayModel(_overlayModel);
+                _attachedViewport = null;
+            }
+        }
+
+        public void Clear()
+        {
+            if (_disposed) return;
+            _attachedViewport?.ClearJig();
+            if (_overlayModel.Count > 0)
+            {
+                _overlayModel.Clear();
+                _attachedViewport?.Invalidate();
+            }
+        }
+
+        public bool UpdateFromJig(CadJig? jig, JigPrompts prompts, bool orthoEnabled = false)
+        {
+            if (_disposed) return false;
+            if (jig == null)
+            {
+                Clear();
+                return false;
+            }
+
+            if (jig is LineJig lineJig)
+            {
+                _attachedViewport?.SetJigRubberBand(true, lineJig.StartPoint, orthoEnabled, lineJig.PreviewColorRgb);
+                jig.RunSampler(prompts);
+                jig.RunUpdate();
+                return true;
+            }
+
+            if (jig is RubberBandJig rbJig)
+            {
+                var line = (AcDbLineCLI)rbJig.Entity;
+                _attachedViewport?.SetJigRubberBand(true, line.StartPoint, orthoEnabled, rbJig.PreviewColorRgb);
+                jig.RunSampler(prompts);
+                jig.RunUpdate();
+                return true;
+            }
+
+            if (jig.RunSampler(prompts) != SamplerStatus.OK)
+                return false;
+
+            if (!jig.RunUpdate())
+            {
+                Clear();
+                return false;
+            }
+
+            // Fast 2D/3D overlay path for wireframe Jigs (zero sceneFbo rebuild!)
+            if (jig is not TransformPreviewJig)
+            {
+                var segPts = new List<Vec3CLI>();
+                uint color = 0x00E5FFu;
+                foreach (var (entity, colorRgb) in jig.GetPreviewEntities())
+                {
+                    color = colorRgb;
+                    var mesh = entity.ToMesh();
+                    if (mesh == null) continue;
+                    var verts = mesh.Vertices;
+                    var edges = mesh.Edges;
+                    if (verts != null && edges != null && edges.Length >= 2)
+                    {
+                        for (int i = 0; i + 1 < edges.Length; i += 2)
+                        {
+                            int a = edges[i] * 3;
+                            int b = edges[i + 1] * 3;
+                            if (a + 2 < verts.Length && b + 2 < verts.Length)
+                            {
+                                segPts.Add(new Vec3CLI { X = verts[a], Y = verts[a + 1], Z = verts[a + 2] });
+                                segPts.Add(new Vec3CLI { X = verts[b], Y = verts[b + 1], Z = verts[b + 2] });
+                            }
+                        }
+                    }
+                }
+                _attachedViewport?.SetJigSegments(segPts.ToArray(), color);
+                return true;
+            }
+
+            int idx = 0;
+            foreach (var (mesh, offset, colorRgb) in jig.GetPreviewMeshes())
+            {
+                if (idx < _overlayModel.Count)
+                {
+                    _overlayModel.UpdateMesh(idx, mesh, offset.X, offset.Y, offset.Z);
+                }
+                else
+                {
+                    idx = _overlayModel.AddMesh(mesh, offset.X, offset.Y, offset.Z);
+                    _overlayModel.SetNodeColor(idx, colorRgb, true);
+                }
+                idx++;
+            }
+
+            bool erased = false;
+            while (_overlayModel.Count > idx)
+            {
+                _overlayModel.Erase(_overlayModel.Count - 1);
+                erased = true;
+            }
+            if (erased) _attachedViewport?.Invalidate();
+            return true;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            Detach();
+            _overlayModel.Dispose();
+        }
+    }
+}

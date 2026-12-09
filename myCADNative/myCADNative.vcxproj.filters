@@ -5,6 +5,7 @@
     <Filter Include="Commands"><UniqueIdentifier>{B88CB2C5-DA32-4C24-BD0E-EAF337272AE4}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Arc"><UniqueIdentifier>{06BAB400-08A0-4499-8D99-83BE79547737}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Array"><UniqueIdentifier>{025E4CCC-3E19-4CAC-BF98-4C140A35BAD5}</UniqueIdentifier></Filter>
+    <Filter Include="Commands\CommandLine"><UniqueIdentifier>{4D7F1B2C-3E4A-4B5C-8D6E-7F8A9B0C1D2E}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Mirror"><UniqueIdentifier>{7F21F278-F49F-49C2-84A1-4EE265DC8A63}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Move"><UniqueIdentifier>{F02C76B7-488A-4144-B51C-064FECB2E64C}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Rotate"><UniqueIdentifier>{DF2C50FB-B34D-4C03-BD59-3BA6698DF052}</UniqueIdentifier></Filter>
@@ -130,12 +131,14 @@
     <ClCompile Include="..\cpp_core\src\command_core.cpp"><Filter>Commands</Filter></ClCompile>
     <ClInclude Include="..\cpp_core\include\commands\Arc\ArcGeometryBuilder.h"><Filter>Commands\Arc</Filter></ClInclude>
     <ClInclude Include="..\cpp_core\include\commands\Array\ArrayGridBuilder.h"><Filter>Commands\Array</Filter></ClInclude>
+    <ClInclude Include="..\cpp_core\include\commands\CommandLine\CommandLineEngine.h"><Filter>Commands\CommandLine</Filter></ClInclude>
     <ClInclude Include="..\cpp_core\include\commands\Mirror\MirrorTransformBuilder.h"><Filter>Commands\Mirror</Filter></ClInclude>
     <ClInclude Include="..\cpp_core\include\commands\Move\MoveTransformBuilder.h"><Filter>Commands\Move</Filter></ClInclude>
     <ClInclude Include="..\cpp_core\include\commands\Rotate\RotateTransformBuilder.h"><Filter>Commands\Rotate</Filter></ClInclude>
     <ClInclude Include="..\cpp_core\include\commands\Scale\ScaleTransformBuilder.h"><Filter>Commands\Scale</Filter></ClInclude>
     <ClCompile Include="..\cpp_core\src\commands\Arc\ArcGeometryBuilder.cpp"><Filter>Commands\Arc</Filter></ClCompile>
     <ClCompile Include="..\cpp_core\src\commands\Array\ArrayGridBuilder.cpp"><Filter>Commands\Array</Filter></ClCompile>
+    <ClCompile Include="..\cpp_core\src\commands\CommandLine\CommandLineEngine.cpp"><Filter>Commands\CommandLine</Filter></ClCompile>
     <ClCompile Include="..\cpp_core\src\commands\Mirror\MirrorTransformBuilder.cpp"><Filter>Commands\Mirror</Filter></ClCompile>
     <ClCompile Include="..\cpp_core\src\commands\Move\MoveTransformBuilder.cpp"><Filter>Commands\Move</Filter></ClCompile>
     <ClCompile Include="..\cpp_core\src\commands\Rotate\RotateTransformBuilder.cpp"><Filter>Commands\Rotate</Filter></ClCompile>

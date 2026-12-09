@@ -11,7 +11,7 @@ int32_t ArrayGridBuilder::ComputeRectangularOffsets(
     int32_t idx = 0;
     for (int32_t r = 0; r < rows && idx < max_count; ++r) {
         for (int32_t c = 0; c < cols && idx < max_count; ++c) {
-            if (r == 0 && c == 0) continue; // skip source position
+            if (r == 0 && c == 0) continue; 
             out_dx[idx] = static_cast<float>(c) * col_spacing;
             out_dy[idx] = static_cast<float>(r) * row_spacing;
             ++idx;
@@ -20,4 +20,4 @@ int32_t ArrayGridBuilder::ComputeRectangularOffsets(
     return idx;
 }
 
-}} // namespace MyCAD::Commands
+}} 

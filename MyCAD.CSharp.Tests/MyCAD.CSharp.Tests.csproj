@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MyCADCLI\MyCADCLI.vcxproj" />
+    <ProjectReference Include="..\MyCAD\MyCAD.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -138,6 +138,7 @@
     <ClInclude Include="Entities\AcDbXlineCLI.h" />
     <ClInclude Include="Commands\Arc\ArcCommandCLI.h" />
     <ClInclude Include="Commands\Array\ArrayCommandCLI.h" />
+    <ClInclude Include="Commands\CommandLine\CommandLineCLI.h" />
     <ClInclude Include="Commands\Mirror\MirrorCommandCLI.h" />
     <ClInclude Include="Commands\Rotate\RotateCommandCLI.h" />
     <ClInclude Include="Commands\Scale\ScaleCommandCLI.h" />
@@ -216,6 +217,7 @@
     <ClCompile Include="Entities\AcDbXlineCLI.cpp" />
     <ClCompile Include="Commands\Arc\ArcCommandCLI.cpp" />
     <ClCompile Include="Commands\Array\ArrayCommandCLI.cpp" />
+    <ClCompile Include="Commands\CommandLine\CommandLineCLI.cpp" />
     <ClCompile Include="Commands\Mirror\MirrorCommandCLI.cpp" />
     <ClCompile Include="Commands\Rotate\RotateCommandCLI.cpp" />
     <ClCompile Include="Commands\Scale\ScaleCommandCLI.cpp" />

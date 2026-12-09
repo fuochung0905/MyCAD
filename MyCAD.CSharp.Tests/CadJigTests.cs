@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using MyCAD.CSharp.Commands.Modify2D;
+using MyCAD.CSharp.Presentation;
+using MyCAD.NativeCLI;
+using Xunit;
+
+namespace MyCAD.CSharp.Tests;
+
+public class CadJigTests
+{
+    private static Vec3CLI V(float x, float y, float z = 0) => new Vec3CLI { X = x, Y = y, Z = z };
+
+    [Fact]
+    public void LineJig_Sampler_ReturnsNoChange_WhenPointUnchanged()
+    {
+        var jig = new LineJig(V(0, 0, 0));
+        var prompts = new JigPrompts { CursorPoint = V(100, 0, 0), HasCursorPoint = true };
+
+        Assert.Equal(SamplerStatus.OK, jig.RunSampler(prompts));
+        Assert.True(jig.RunUpdate());
+
+        // Same cursor position -> SamplerStatus.NoChange
+        Assert.Equal(SamplerStatus.NoChange, jig.RunSampler(prompts));
+
+        // Moved cursor -> SamplerStatus.OK
+        prompts.CursorPoint = V(100, 50, 0);
+        Assert.Equal(SamplerStatus.OK, jig.RunSampler(prompts));
+        Assert.True(jig.RunUpdate());
+
+        var line = Assert.IsType<AcDbLineCLI>(jig.Entity);
+        Assert.Equal(100f, line.EndPoint.X, 3);
+        Assert.Equal(50f, line.EndPoint.Y, 3);
+    }
+
+    [Fact]
+    public void CircleJig_UpdatesRadiusAndDiameterMode()
+    {
+        var jig = new CircleJig(V(10, 20, 0));
+        var prompts = new JigPrompts { CursorPoint = V(60, 20, 0), HasCursorPoint = true };
+
+        Assert.Equal(SamplerStatus.OK, jig.RunSampler(prompts));
+        Assert.True(jig.RunUpdate());
+
+        var circle = Assert.IsType<AcDbCircleCLI>(jig.Entity);
+        Assert.Equal(50.0, circle.Radius, 3);
+
+        jig.DiameterMode = true;
+        prompts.CursorPoint = V(70, 20, 0);
+        Assert.Equal(SamplerStatus.OK, jig.RunSampler(prompts));
+        Assert.True(jig.RunUpdate());
+        Assert.Equal(30.0, circle.Radius, 3);
+    }
+
+    [Fact]
+    public void InteractiveSession_ParsesAutoCadCoordinatesAndDirectDistance()
+    {
+        var basePt = V(10, 20, 0);
+        var cursorPt = V(50, 20, 0); // +X direction
+
+        // Relative Cartesian: @30,-5
+        Assert.True(InteractiveCommandSession.TryResolvePointInput("@30,-5", basePt, cursorPt, orthoEnabled: false, out var rel));
+        Assert.Equal(40f, rel.X, 3);
+        Assert.Equal(15f, rel.Y, 3);
+
+        // Relative Polar: @100<90
+        Assert.True(InteractiveCommandSession.TryResolvePointInput("@100<90", basePt, cursorPt, orthoEnabled: false, out var polar));
+        Assert.Equal(10f, polar.X, 3);
+        Assert.Equal(120f, polar.Y, 3);
+
+        // Direct Distance Entry: 75 along cursor direction (+X)
+        Assert.True(InteractiveCommandSession.TryResolvePointInput("75", basePt, cursorPt, orthoEnabled: false, out var dde));
+        Assert.Equal(85f, dde.X, 3);
+        Assert.Equal(20f, dde.Y, 3);
+
+        // Ortho snap
+        var ortho = InteractiveCommandSession.ApplyOrtho(V(0, 0, 0), V(80, 15, 0));
+        Assert.Equal(80f, ortho.X, 3);
+        Assert.Equal(0f, ortho.Y, 3);
+    }
+
+    [Fact]
+    public void InteractiveSession_Line_RefreshesJigAndKeywords()
+    {
+        var session = new InteractiveCommandSession();
+        session.Start(InteractiveCommandKind.Line);
+        Assert.Null(session.ActiveJig);
+
+        session.Points.Add(V(0, 0, 0));
+        session.RefreshJig();
+        Assert.IsType<LineJig>(session.ActiveJig);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "U");
+
+        session.Points.Add(V(100, 0, 0));
+        session.Points.Add(V(100, 100, 0));
+        session.RefreshJig();
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "C");
+    }
+
+    [Fact]
+    public void PolygonAndEllipseAndOffsetAndDimJigs_WorkWithSamplerUpdate()
+    {
+        // PolygonJig
+        var polyJig = new PolygonJig(V(0, 0), 6, circumscribed: false);
+        var prompts = new JigPrompts { CursorPoint = V(50, 0), HasCursorPoint = true };
+        Assert.Equal(SamplerStatus.OK, polyJig.RunSampler(prompts));
+        Assert.True(polyJig.RunUpdate());
+        var poly = Assert.IsType<AcDbPolylineCLI>(polyJig.Entity);
+        Assert.Equal(6, poly.Vertices.Count);
+
+        // EllipseJig
+        var elJig = new EllipseJig(V(-40, 0), V(40, 0));
+        prompts.CursorPoint = V(0, 20);
+        Assert.Equal(SamplerStatus.OK, elJig.RunSampler(prompts));
+        Assert.True(elJig.RunUpdate());
+        var el = Assert.IsType<AcDbEllipseCLI>(elJig.Entity);
+        Assert.Equal(40.0, el.MajorRadius, 3);
+        Assert.Equal(20.0, el.MinorRadius, 3);
+
+        // OffsetJig
+        var srcLine = new AcDbLineCLI(V(0, 0), V(100, 0));
+        var offsetJig = new OffsetJig(srcLine, 15.0);
+        prompts.CursorPoint = V(50, 30);
+        Assert.Equal(SamplerStatus.OK, offsetJig.RunSampler(prompts));
+        Assert.True(offsetJig.RunUpdate());
+        var offEnt = Assert.Single(offsetJig.GetPreviewEntities()).Entity;
+        var offLine = Assert.IsType<AcDbLineCLI>(offEnt);
+        Assert.Equal(15f, offLine.StartPoint.Y, 3);
+
+        // DimPreviewJig
+        var dimJig = new DimPreviewJig("Aligned", V(0, 0), V(30, 40));
+        prompts.CursorPoint = V(15, 50);
+        Assert.Equal(SamplerStatus.OK, dimJig.RunSampler(prompts));
+        Assert.True(dimJig.RunUpdate());
+        var dim = Assert.IsType<AcDbDimensionCLI>(dimJig.Entity);
+        Assert.Equal("50.00", dim.DimensionText);
+    }
+
+    [Fact]
+    public void Modify2D_FilletChamferTrimExtendExplode_Work()
+    {
+        var l1 = new AcDbLineCLI(V(0, 0), V(100, 0));
+        var l2 = new AcDbLineCLI(V(0, 0), V(0, 100));
+
+        // Fillet R=10
+        Assert.True(Modify2DService.TryFilletLines(l1, l2, 10.0, out var fl1, out var fl2, out var arc));
+        Assert.NotNull(arc);
+        Assert.Equal(10.0, arc!.Radius, 3);
+        Assert.Equal(10f, fl1.EndPoint.X, 2);
+        Assert.Equal(10f, fl2.EndPoint.Y, 2);
+
+        // Chamfer D1=10, D2=20
+        Assert.True(Modify2DService.TryChamferLines(l1, l2, 10.0, 20.0, out var cl1, out var cl2, out var cham));
+        Assert.Equal(10f, cl1.EndPoint.X, 2);
+        Assert.Equal(20f, cl2.EndPoint.Y, 2);
+        Assert.Equal(10f, cham.StartPoint.X, 2);
+
+        // Trim
+        var target = new AcDbLineCLI(V(0, 50), V(100, 50));
+        var cutter = new AcDbLineCLI(V(40, 0), V(40, 100));
+        Assert.True(Modify2DService.TryTrimLineAtPoint(target, V(10, 50), new[] { cutter }, out var trimmed));
+        Assert.Equal(40f, trimmed.StartPoint.X, 2);
+
+        // Extend
+        var shortLine = new AcDbLineCLI(V(0, 50), V(20, 50));
+        Assert.True(Modify2DService.TryExtendLineToBoundary(shortLine, V(18, 50), new[] { cutter }, out var extended));
+        Assert.Equal(40f, extended.EndPoint.X, 2);
+
+        // Explode
+        var rect = Modify2DService.BuildPolygon(V(0, 0), 10, 4, circumscribed: false);
+        var segments = Modify2DService.ExplodePolyline(rect);
+        Assert.Equal(4, segments.Count);
+    }
+
+    [Fact]
+    public void CommandManager_ResolvesAll30AutoCadAliases()
+    {
+        var mgr = new CommandManager();
+        Assert.Equal("LINE", mgr.ResolveCommand("L"));
+        Assert.Equal("PLINE", mgr.ResolveCommand("PL"));
+        Assert.Equal("CIRCLE", mgr.ResolveCommand("C"));
+        Assert.Equal("ARC", mgr.ResolveCommand("A"));
+        Assert.Equal("RECT", mgr.ResolveCommand("REC"));
+        Assert.Equal("POLYGON", mgr.ResolveCommand("POL"));
+        Assert.Equal("ELLIPSE", mgr.ResolveCommand("EL"));
+        Assert.Equal("HATCH", mgr.ResolveCommand("H"));
+        Assert.Equal("MTEXT", mgr.ResolveCommand("T"));
+        Assert.Equal("MTEXT", mgr.ResolveCommand("MT"));
+        Assert.Equal("MOVE", mgr.ResolveCommand("M"));
+        Assert.Equal("COPY", mgr.ResolveCommand("CO"));
+        Assert.Equal("COPY", mgr.ResolveCommand("CP"));
+        Assert.Equal("ROTATE", mgr.ResolveCommand("RO"));
+        Assert.Equal("SCALE", mgr.ResolveCommand("SC"));
+        Assert.Equal("TRIM", mgr.ResolveCommand("TR"));
+        Assert.Equal("EXTEND", mgr.ResolveCommand("EX"));
+        Assert.Equal("OFFSET", mgr.ResolveCommand("O"));
+        Assert.Equal("MIRROR", mgr.ResolveCommand("MI"));
+        Assert.Equal("FILLET", mgr.ResolveCommand("F"));
+        Assert.Equal("CHAMFER", mgr.ResolveCommand("CHA"));
+        Assert.Equal("ARRAY", mgr.ResolveCommand("AR"));
+        Assert.Equal("EXPLODE", mgr.ResolveCommand("X"));
+        Assert.Equal("ERASE", mgr.ResolveCommand("E"));
+        Assert.Equal("LAYER", mgr.ResolveCommand("LA"));
+        Assert.Equal("MATCHPROP", mgr.ResolveCommand("MA"));
+        Assert.Equal("DIMLINEAR", mgr.ResolveCommand("DLI"));
+        Assert.Equal("DIMALIGNED", mgr.ResolveCommand("DAL"));
+        Assert.Equal("DIMSTYLE", mgr.ResolveCommand("D"));
+        Assert.Equal("ZOOM", mgr.ResolveCommand("Z"));
+        Assert.Equal("PAN", mgr.ResolveCommand("P"));
+        Assert.Equal("REGEN", mgr.ResolveCommand("RE"));
+    }
+}

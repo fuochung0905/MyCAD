@@ -151,6 +151,12 @@ namespace MyCAD.CSharp
             else { sx = sy = snapType = 0; wx = wy = wz = snx = sny = snz = 0; }
         }
 
+        public void ScreenToWorldRay(int screenX, int screenY, out Vec3CLI origin, out Vec3CLI direction)
+        {
+            if (_gsView != null) _gsView.ScreenToWorldRay(screenX, screenY, out origin, out direction);
+            else { origin = default; direction = new Vec3CLI { X = 0, Y = 0, Z = -1 }; }
+        }
+
         // --------------------------------------------------------------- Camera
         public void SetCamera(float yawDeg, float pitchDeg) => _gsView?.SetCamera(yawDeg, pitchDeg);
         public void GetCamera(out float yawDeg, out float pitchDeg)

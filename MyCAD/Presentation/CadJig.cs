@@ -573,6 +573,97 @@ namespace MyCAD.CSharp.Presentation
         }
     }
 
+    public sealed class BoxJig : CadJig
+    {
+        private readonly Vec3CLI _p0;
+        private readonly Vec3CLI? _p1;
+        private readonly bool _centerMode;
+        private readonly bool _cubeMode;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+        private readonly List<AcDbEntityCLI> _edges = new();
+
+        public BoxJig(Vec3CLI p0, Vec3CLI? p1 = null, bool centerMode = false, bool cubeMode = false)
+        {
+            _p0 = p0;
+            _p1 = p1;
+            _centerMode = centerMode;
+            _cubeMode = cubeMode;
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var basePt = _p1 ?? _p0;
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = _p1.HasValue ? "Specify height:" : "Specify other corner:",
+                BasePoint = basePt,
+                UseBasePoint = true
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        private void AddRectEdges(float x0, float y0, float x1, float y1, float z)
+        {
+            var a = new Vec3CLI { X = x0, Y = y0, Z = z };
+            var b = new Vec3CLI { X = x1, Y = y0, Z = z };
+            var c = new Vec3CLI { X = x1, Y = y1, Z = z };
+            var d = new Vec3CLI { X = x0, Y = y1, Z = z };
+            _edges.Add(new AcDbLineCLI(a, b));
+            _edges.Add(new AcDbLineCLI(b, c));
+            _edges.Add(new AcDbLineCLI(c, d));
+            _edges.Add(new AcDbLineCLI(d, a));
+        }
+
+        private void AddBoxEdges(float x0, float y0, float z0, float x1, float y1, float z1)
+        {
+            AddRectEdges(x0, y0, x1, y1, z0);
+            AddRectEdges(x0, y0, x1, y1, z1);
+            _edges.Add(new AcDbLineCLI(new Vec3CLI { X = x0, Y = y0, Z = z0 }, new Vec3CLI { X = x0, Y = y0, Z = z1 }));
+            _edges.Add(new AcDbLineCLI(new Vec3CLI { X = x1, Y = y0, Z = z0 }, new Vec3CLI { X = x1, Y = y0, Z = z1 }));
+            _edges.Add(new AcDbLineCLI(new Vec3CLI { X = x1, Y = y1, Z = z0 }, new Vec3CLI { X = x1, Y = y1, Z = z1 }));
+            _edges.Add(new AcDbLineCLI(new Vec3CLI { X = x0, Y = y1, Z = z0 }, new Vec3CLI { X = x0, Y = y1, Z = z1 }));
+        }
+
+        protected override bool Update()
+        {
+            _edges.Clear();
+            var bounds = !_p1.HasValue
+                ? BoxCommandCLI.ComputeBaseBounds(_p0, _cursor, _centerMode, _cubeMode)
+                : BoxCommandCLI.ComputeBoxFromCursor(_p0, _p1.Value, _cursor, _centerMode);
+            if (!bounds.IsValid) return false;
+
+            if (bounds.Is3D)
+                AddBoxEdges(bounds.MinX, bounds.MinY, bounds.MinZ, bounds.MaxX, bounds.MaxY, bounds.MaxZ);
+            else
+                AddRectEdges(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY, bounds.MinZ);
+            return true;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            foreach (var e in _edges)
+                yield return (e, 0x00E5FFu);
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_p1 ?? _p0, _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
     public sealed class PolygonJig : EntityJig
     {
         private readonly Vec3CLI _center;

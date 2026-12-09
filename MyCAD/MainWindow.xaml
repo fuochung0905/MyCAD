@@ -217,8 +217,8 @@
                                         <Button Style="{StaticResource RibbonToolBtn}" Tag="ARC" Click="OnCommandButton">
                                             <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 A12,12 0 0,1 20,6" /><TextBlock Style="{StaticResource ToolLabel}" Text="Arc" /></StackPanel>
                                         </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Click="OnAddBox">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" /><TextBlock Style="{StaticResource ToolLabel}" Text="Box 3D" /></StackPanel>
+                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="BOX" Click="OnCommandButton">
+                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" /><TextBlock Style="{StaticResource ToolLabel}" Text="Box" /></StackPanel>
                                         </Button>
                                     </StackPanel>
                                 </DockPanel>

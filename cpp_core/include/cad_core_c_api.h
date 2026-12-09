@@ -281,4 +281,42 @@ CAD_API void cad_cmd_polyline_length_continuation(
     float* out_x, float* out_y, float* out_z
 );
 
+// --- BOX Command (C++ Geometry) ---
+typedef struct CadBoxBoundsResult {
+    int32_t is_3d;
+    float min_x, min_y, min_z;
+    float max_x, max_y, max_z;
+    float center_x, center_y, center_z;
+    float dx, dy, dz;
+} CadBoxBoundsResult;
+
+CAD_API int32_t cad_cmd_box_base_bounds(
+    const Vec3* p0, const Vec3* p1_or_cursor,
+    int32_t center_mode, int32_t cube_mode,
+    CadBoxBoundsResult* out_result
+);
+
+CAD_API int32_t cad_cmd_box_bounds_from_cursor(
+    const Vec3* p0, const Vec3* p1, const Vec3* height_cursor,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result
+);
+
+CAD_API int32_t cad_cmd_box_bounds_from_height(
+    const Vec3* p0, const Vec3* p1, double height,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result
+);
+
+CAD_API int32_t cad_cmd_box_cube_bounds(
+    const Vec3* p0, double side,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result
+);
+
+CAD_API float cad_cmd_box_height_from_ray(
+    const Vec3* anchor_xy, float base_z,
+    const Vec3* ray_origin, const Vec3* ray_dir
+);
+
 } // extern "C"

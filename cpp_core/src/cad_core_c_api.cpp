@@ -14,6 +14,7 @@
 #include "commands/Array/ArrayGridBuilder.h"
 #include "commands/CommandLine/CommandLineEngine.h"
 #include "commands/Polyline/PolylineBuilder.h"
+#include "commands/Box/BoxGeometryBuilder.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -545,6 +546,79 @@ CAD_API void cad_cmd_polyline_length_continuation(
 {
     MyCAD::Commands::PolylineBuilder::ComputeLengthContinuation(
         has_prev_segment != 0, prev_x, prev_y, last_x, last_y, last_z, length, out_x, out_y, out_z);
+}
+
+namespace {
+inline int32_t CopyBoxResult(const MyCAD::Commands::BoxBoundsResult& src, CadBoxBoundsResult* out_result) {
+    if (!out_result) return 0;
+    out_result->is_3d = src.is_3d ? 1 : 0;
+    out_result->min_x = src.min_x;
+    out_result->min_y = src.min_y;
+    out_result->min_z = src.min_z;
+    out_result->max_x = src.max_x;
+    out_result->max_y = src.max_y;
+    out_result->max_z = src.max_z;
+    out_result->center_x = src.center_x;
+    out_result->center_y = src.center_y;
+    out_result->center_z = src.center_z;
+    out_result->dx = src.dx;
+    out_result->dy = src.dy;
+    out_result->dz = src.dz;
+    return src.is_valid ? 1 : 0;
+}
+} // namespace
+
+CAD_API int32_t cad_cmd_box_base_bounds(
+    const Vec3* p0, const Vec3* p1_or_cursor,
+    int32_t center_mode, int32_t cube_mode,
+    CadBoxBoundsResult* out_result)
+{
+    if (!p0 || !p1_or_cursor || !out_result) return 0;
+    auto res = MyCAD::Commands::BoxGeometryBuilder::ComputeBaseBounds(
+        *p0, *p1_or_cursor, center_mode != 0, cube_mode != 0);
+    return CopyBoxResult(res, out_result);
+}
+
+CAD_API int32_t cad_cmd_box_bounds_from_cursor(
+    const Vec3* p0, const Vec3* p1, const Vec3* height_cursor,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result)
+{
+    if (!p0 || !p1 || !height_cursor || !out_result) return 0;
+    auto res = MyCAD::Commands::BoxGeometryBuilder::ComputeBoxFromCursor(
+        *p0, *p1, *height_cursor, center_mode != 0);
+    return CopyBoxResult(res, out_result);
+}
+
+CAD_API int32_t cad_cmd_box_bounds_from_height(
+    const Vec3* p0, const Vec3* p1, double height,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result)
+{
+    if (!p0 || !p1 || !out_result) return 0;
+    auto res = MyCAD::Commands::BoxGeometryBuilder::ComputeBoxFromHeight(
+        *p0, *p1, height, center_mode != 0);
+    return CopyBoxResult(res, out_result);
+}
+
+CAD_API int32_t cad_cmd_box_cube_bounds(
+    const Vec3* p0, double side,
+    int32_t center_mode,
+    CadBoxBoundsResult* out_result)
+{
+    if (!p0 || !out_result) return 0;
+    auto res = MyCAD::Commands::BoxGeometryBuilder::ComputeCube(
+        *p0, side, center_mode != 0);
+    return CopyBoxResult(res, out_result);
+}
+
+CAD_API float cad_cmd_box_height_from_ray(
+    const Vec3* anchor_xy, float base_z,
+    const Vec3* ray_origin, const Vec3* ray_dir)
+{
+    if (!anchor_xy || !ray_origin || !ray_dir) return 0.0f;
+    return MyCAD::Commands::BoxGeometryBuilder::ComputeHeightFromRay(
+        *anchor_xy, base_z, *ray_origin, *ray_dir);
 }
 
 } // extern "C"

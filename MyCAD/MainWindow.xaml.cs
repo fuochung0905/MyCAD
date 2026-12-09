@@ -216,9 +216,28 @@ namespace MyCAD.CSharp
                         var cursorPt = (snapType != 0 && BtnOsnap.IsChecked == true)
                             ? new Vec3CLI { X = snx, Y = sny, Z = snz }
                             : new Vec3CLI { X = wx, Y = wy, Z = wz };
+
+                        bool isBoxHeightStage = _interactive.ActiveCommand == InteractiveCommandKind.Box &&
+                                                _interactive.Points.Count == 2 &&
+                                                _interactive.BoxSubMode == BoxSubMode.None;
+                        if (isBoxHeightStage && !(snapType != 0 && BtnOsnap.IsChecked == true))
+                        {
+                            vp.ScreenToWorldRay(sx, sy, out var rayOrigin, out var rayDir);
+                            float rayH = BoxCommandCLI.ComputeHeightFromRay(
+                                _interactive.Points[1], _interactive.Points[0].Z, rayOrigin, rayDir);
+                            if (Math.Abs(rayH) > 1e-4f)
+                            {
+                                cursorPt = new Vec3CLI
+                                {
+                                    X = _interactive.Points[1].X,
+                                    Y = _interactive.Points[1].Y,
+                                    Z = _interactive.Points[0].Z + rayH
+                                };
+                            }
+                        }
                         _lastCursorWorldPt = cursorPt;
 
-                        var effectivePt = (_interactive.CurrentBasePoint.HasValue && BtnOrtho.IsChecked == true)
+                        var effectivePt = (!isBoxHeightStage && _interactive.CurrentBasePoint.HasValue && BtnOrtho.IsChecked == true)
                             ? InteractiveCommandSession.ApplyOrtho(_interactive.CurrentBasePoint.Value, cursorPt)
                             : cursorPt;
 
@@ -232,9 +251,11 @@ namespace MyCAD.CSharp
 
                         if (vp.PopPendingPick(out var rawPicked))
                         {
-                            var pickedPt = (_interactive.CurrentBasePoint.HasValue && BtnOrtho.IsChecked == true)
-                                ? InteractiveCommandSession.ApplyOrtho(_interactive.CurrentBasePoint.Value, rawPicked)
-                                : rawPicked;
+                            var pickedPt = isBoxHeightStage
+                                ? cursorPt
+                                : ((_interactive.CurrentBasePoint.HasValue && BtnOrtho.IsChecked == true)
+                                    ? InteractiveCommandSession.ApplyOrtho(_interactive.CurrentBasePoint.Value, rawPicked)
+                                    : rawPicked);
                             HandleInteractivePoint(pickedPt);
                             _forceJigRefresh = true;
                             UpdateJigPreview(pickedPt);
@@ -822,7 +843,7 @@ namespace MyCAD.CSharp
             _nextOffsetX += 110;
         }
 
-        private void OnAddBox(object sender, RoutedEventArgs e) => AddSampleBox();
+        private void OnAddBox(object sender, RoutedEventArgs e) => BeginInteractive(InteractiveCommandKind.Box);
 
         private void OnAddCylinder(object sender, RoutedEventArgs e)
         {
@@ -2025,6 +2046,99 @@ namespace MyCAD.CSharp
                 }
             }
 
+            // BOX [Center/Cube/Length/2Point] options
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Box)
+            {
+                if (_interactive.Points.Count == 0 && !_interactive.BoxCenterMode &&
+                    (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CENTER", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _interactive.BoxCenterMode = true;
+                    _interactive.RefreshJig();
+                    SyncCommandLineUi();
+                    Log($"> {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (_interactive.Points.Count == 1)
+                {
+                    if (_interactive.BoxSubMode == BoxSubMode.CubeLength)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double side) && Math.Abs(side) > 1e-4)
+                        {
+                            var bounds = BoxCommandCLI.ComputeCube(_interactive.Points[0], side, _interactive.BoxCenterMode);
+                            CreateInteractiveBox(bounds);
+                            CancelInteractiveCommand();
+                            return;
+                        }
+                        Log($"> Invalid cube length '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.BoxSubMode == BoxSubMode.LengthValue)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double len) && Math.Abs(len) > 1e-4)
+                        {
+                            _interactive.BoxLength = len;
+                            _interactive.BoxSubMode = BoxSubMode.WidthValue;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid length '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.BoxSubMode == BoxSubMode.WidthValue)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double wid) && Math.Abs(wid) > 1e-4)
+                        {
+                            var p0 = _interactive.Points[0];
+                            float dx = (float)(_interactive.BoxCenterMode ? _interactive.BoxLength * 0.5 : _interactive.BoxLength);
+                            float dy = (float)(_interactive.BoxCenterMode ? wid * 0.5 : wid);
+                            _interactive.Points.Add(new Vec3CLI { X = p0.X + dx, Y = p0.Y + dy, Z = p0.Z });
+                            _interactive.BoxSubMode = BoxSubMode.None;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid width '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CUBE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.BoxSubMode = BoxSubMode.CubeLength;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("L", StringComparison.OrdinalIgnoreCase) || input.Equals("LENGTH", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.BoxSubMode = BoxSubMode.LengthValue;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                if (_interactive.Points.Count == 2 && _interactive.BoxSubMode == BoxSubMode.None)
+                {
+                    if (input.Equals("2P", StringComparison.OrdinalIgnoreCase) || input.Equals("2", StringComparison.OrdinalIgnoreCase) || input.Equals("2POINT", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.BoxSubMode = BoxSubMode.TwoPointFirst;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (InteractiveCommandSession.TryParseScalar(input, out double heightVal) && Math.Abs(heightVal) > 1e-4)
+                    {
+                        FinishInteractiveBox(_interactive.Points[0], _interactive.Points[1], heightVal, _interactive.BoxCenterMode);
+                        CancelInteractiveCommand();
+                        return;
+                    }
+                }
+            }
+
             // CIRCLE [Diameter] option
             if (_interactive.ActiveCommand == InteractiveCommandKind.Circle && _interactive.Points.Count == 1)
             {
@@ -2229,6 +2343,63 @@ namespace MyCAD.CSharp
                         AddAcDbEntity("Rectangle", "Polyline", rect, 0, 0, p0.Z);
                         CancelInteractiveCommand();
                         Log("> RECTANGLE created.");
+                    }
+                    break;
+
+                case InteractiveCommandKind.Box:
+                    if (_interactive.Points.Count == 1)
+                    {
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.Points.Count == 2)
+                    {
+                        if (_interactive.BoxSubMode == BoxSubMode.CubeLength)
+                        {
+                            double side = InteractiveCommandSession.Distance(_interactive.Points[0], pt);
+                            var bounds = BoxCommandCLI.ComputeCube(_interactive.Points[0], side, _interactive.BoxCenterMode);
+                            CreateInteractiveBox(bounds);
+                            CancelInteractiveCommand();
+                        }
+                        else
+                        {
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                        }
+                    }
+                    else if (_interactive.Points.Count == 3)
+                    {
+                        if (_interactive.BoxSubMode == BoxSubMode.TwoPointFirst)
+                        {
+                            _interactive.BoxSubMode = BoxSubMode.TwoPointSecond;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                        }
+                        else
+                        {
+                            var p0 = _interactive.Points[0];
+                            var p1 = _interactive.Points[1];
+                            double h = Math.Abs(pt.Z - p0.Z) > 1e-4
+                                ? (pt.Z - p0.Z)
+                                : InteractiveCommandSession.Distance(p1, pt);
+                            if (Math.Abs(h) > 1e-4)
+                                FinishInteractiveBox(p0, p1, h, _interactive.BoxCenterMode);
+                            CancelInteractiveCommand();
+                        }
+                    }
+                    else if (_interactive.Points.Count >= 4)
+                    {
+                        var pA = _interactive.Points[2];
+                        var pB = _interactive.Points[3];
+                        double h = Math.Abs(pB.Z - pA.Z) > 1e-4
+                            ? Math.Abs(pB.Z - pA.Z)
+                            : InteractiveCommandSession.Distance(pA, pB);
+                        if (h > 1e-4)
+                            FinishInteractiveBox(_interactive.Points[0], _interactive.Points[1], h, _interactive.BoxCenterMode);
+                        CancelInteractiveCommand();
                     }
                     break;
 
@@ -2627,6 +2798,31 @@ namespace MyCAD.CSharp
             Log(msg);
         }
 
+        private void FinishInteractiveBox(Vec3CLI p0, Vec3CLI p1, double height, bool centerMode)
+        {
+            var bounds = BoxCommandCLI.ComputeBoxFromHeight(p0, p1, height, centerMode);
+            if (bounds.IsValid)
+                CreateInteractiveBox(bounds);
+        }
+
+        private void CreateInteractiveBox(double minX, double minY, double minZ, double dx, double dy, double dz)
+        {
+            var solid = AcDb3dSolidCLI.CreateBox((float)dx, (float)dy, (float)dz);
+            float cx = (float)(minX + dx * 0.5);
+            float cy = (float)(minY + dy * 0.5);
+            float cz = (float)(minZ + dz * 0.5);
+            AddAcDbEntity("Box", "Box", solid, cx, cy, cz);
+            Log($"> BOX created ({dx:F2} x {dy:F2} x {dz:F2}).");
+        }
+
+        private void CreateInteractiveBox(BoxBoundsResultCLI bounds)
+        {
+            if (!bounds.IsValid) return;
+            var solid = AcDb3dSolidCLI.CreateBox(bounds.Dx, bounds.Dy, bounds.Dz);
+            AddAcDbEntity("Box", "Box", solid, bounds.CenterX, bounds.CenterY, bounds.CenterZ);
+            Log($"> BOX created ({bounds.Dx:F2} x {bounds.Dy:F2} x {bounds.Dz:F2}).");
+        }
+
         private void ExecuteRotateTransform(Vec3CLI basePt, double angleDeg)
         {
             var items = GetSelectedItems();
@@ -2930,7 +3126,7 @@ namespace MyCAD.CSharp
                     Log("> HATCH: Created ANSI31 hatch boundary.");
                     break;
                 }
-                case "BOX": AddSampleBox(); break;
+                case "BOX": BeginInteractive(InteractiveCommandKind.Box); break;
                 case "CYL":
                 case "CYLINDER": OnAddCylinder(this, new RoutedEventArgs()); break;
                 case "SPH":

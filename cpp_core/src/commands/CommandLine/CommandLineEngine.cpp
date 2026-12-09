@@ -44,6 +44,7 @@ std::string CommandLineEngine::ResolveAlias(const std::string& raw) {
         {"A", "ARC"},
         {"REC", "RECT"},
         {"RECTANG", "RECT"},
+        {"BOX", "BOX"},
         {"POL", "POLYGON"},
         {"EL", "ELLIPSE"},
         {"H", "HATCH"},

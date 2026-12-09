@@ -30,7 +30,8 @@ namespace MyCAD.CSharp.Presentation
         MatchProp,
         DimLinear,
         DimAligned,
-        Zoom
+        Zoom,
+        Box
     }
 
     public enum PlineArcSubMode
@@ -57,6 +58,16 @@ namespace MyCAD.CSharp.Presentation
         EndAfterStartAwaitingRadius
     }
 
+    public enum BoxSubMode
+    {
+        None,
+        CubeLength,
+        LengthValue,
+        WidthValue,
+        TwoPointFirst,
+        TwoPointSecond
+    }
+
     public sealed class InteractiveCommandSession
     {
         public InteractiveCommandKind ActiveCommand { get; private set; } = InteractiveCommandKind.None;
@@ -64,6 +75,9 @@ namespace MyCAD.CSharp.Presentation
         public List<Vec3CLI> Points { get; } = new();
         public bool CircleDiameterMode { get; set; }
         public ArcInputMode ArcMode { get; set; } = ArcInputMode.ThreePoint;
+        public bool BoxCenterMode { get; set; }
+        public BoxSubMode BoxSubMode { get; set; } = BoxSubMode.None;
+        public double BoxLength { get; set; }
         public bool MirrorAwaitingEraseConfirm { get; set; }
         public List<double> PlineBulges { get; } = new();
         public bool PlineArcMode { get; set; }
@@ -110,6 +124,9 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
             ArcMode = ArcInputMode.ThreePoint;
+            BoxCenterMode = false;
+            BoxSubMode = BoxSubMode.None;
+            BoxLength = 0;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
             PolygonHasOption = false;
@@ -145,6 +162,7 @@ namespace MyCAD.CSharp.Presentation
                 InteractiveCommandKind.DimLinear => "DIMLINEAR Specify first extension line origin:",
                 InteractiveCommandKind.DimAligned => "DIMALIGNED Specify first extension line origin:",
                 InteractiveCommandKind.Zoom => "ZOOM Specify corner of window, or [Extents/In/Out] <Extents>:",
+                InteractiveCommandKind.Box => "BOX Specify first corner or [Center]:",
                 _ => string.Empty
             };
         }
@@ -163,6 +181,9 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
             ArcMode = ArcInputMode.ThreePoint;
+            BoxCenterMode = false;
+            BoxSubMode = BoxSubMode.None;
+            BoxLength = 0;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
             PolygonHasOption = false;
@@ -209,6 +230,11 @@ namespace MyCAD.CSharp.Presentation
                                    PlineArcSubMode is PlineArcSubMode.AwaitingAngle or PlineArcSubMode.AwaitingRadius),
                 InteractiveCommandKind.Circle => new CircleJig(Points[0]) { DiameterMode = CircleDiameterMode },
                 InteractiveCommandKind.Rectangle => new RectangleJig(Points[0]),
+                InteractiveCommandKind.Box => Points.Count == 1
+                    ? (BoxSubMode is BoxSubMode.LengthValue or BoxSubMode.WidthValue
+                        ? new LineJig(Points[0])
+                        : new BoxJig(Points[0], null, BoxCenterMode, BoxSubMode == BoxSubMode.CubeLength))
+                    : new BoxJig(Points[0], Points[1], BoxCenterMode, false),
                 InteractiveCommandKind.Zoom => new RectangleJig(Points[0]),
                 InteractiveCommandKind.MText => MTextAwaitingText ? null : new RectangleJig(Points[0]),
                 InteractiveCommandKind.Arc => Points.Count == 1
@@ -433,6 +459,21 @@ namespace MyCAD.CSharp.Presentation
                         list.Add(("Out", "O"));
                     }
                     break;
+                case InteractiveCommandKind.Box:
+                    if (Points.Count == 0 && !BoxCenterMode)
+                    {
+                        list.Add(("Center", "C"));
+                    }
+                    else if (Points.Count == 1 && BoxSubMode == BoxSubMode.None)
+                    {
+                        list.Add(("Cube", "C"));
+                        list.Add(("Length", "L"));
+                    }
+                    else if (Points.Count == 2 && BoxSubMode == BoxSubMode.None)
+                    {
+                        list.Add(("2Point", "2P"));
+                    }
+                    break;
             }
             return list;
         }
@@ -476,6 +517,25 @@ namespace MyCAD.CSharp.Presentation
                 InteractiveCommandKind.Rectangle => Points.Count == 0
                     ? "RECTANG Specify first corner point:"
                     : "RECTANG Specify other corner point (or @X,Y):",
+                InteractiveCommandKind.Box => Points.Count switch
+                {
+                    0 => BoxCenterMode
+                        ? "BOX Specify center:"
+                        : "BOX Specify first corner or [Center]:",
+                    1 => BoxSubMode switch
+                    {
+                        BoxSubMode.CubeLength => "BOX Specify length:",
+                        BoxSubMode.LengthValue => "BOX Specify length:",
+                        BoxSubMode.WidthValue => "BOX Specify width:",
+                        _ => "BOX Specify other corner or [Cube/Length]:"
+                    },
+                    _ => BoxSubMode switch
+                    {
+                        BoxSubMode.TwoPointFirst => "BOX Specify first point:",
+                        BoxSubMode.TwoPointSecond => "BOX Specify second point:",
+                        _ => "BOX Specify height or [2Point]:"
+                    }
+                },
                 InteractiveCommandKind.Arc => Points.Count switch
                 {
                     0 => ArcMode == ArcInputMode.CenterFirst

@@ -137,6 +137,7 @@
     <ClInclude Include="..\cpp_core\include\entities\occt_bridge.h" />
     <ClInclude Include="..\cpp_core\include\command_core.h" />
     <ClInclude Include="..\cpp_core\include\commands\Arc\ArcGeometryBuilder.h" />
+    <ClInclude Include="..\cpp_core\include\commands\Box\BoxGeometryBuilder.h" />
     <ClInclude Include="..\cpp_core\include\commands\Array\ArrayGridBuilder.h" />
     <ClInclude Include="..\cpp_core\include\commands\CommandLine\CommandLineEngine.h" />
     <ClInclude Include="..\cpp_core\include\commands\Mirror\MirrorTransformBuilder.h" />
@@ -202,6 +203,7 @@
     <ClCompile Include="..\cpp_core\src\entities\occt_bridge.cpp" />
     <ClCompile Include="..\cpp_core\src\command_core.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Arc\ArcGeometryBuilder.cpp" />
+    <ClCompile Include="..\cpp_core\src\commands\Box\BoxGeometryBuilder.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Array\ArrayGridBuilder.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\CommandLine\CommandLineEngine.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Mirror\MirrorTransformBuilder.cpp" />

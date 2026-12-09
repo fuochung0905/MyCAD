@@ -301,4 +301,48 @@ public class CadJigTests
         var previewArc = Assert.IsType<AcDbArcCLI>(arcJig.GetPreviewEntities().Last().Entity);
         Assert.Equal(50.0, previewArc.Radius, 2);
     }
+
+    [Fact]
+    public void BoxCommand_SupportsCenterCubeLength2PointAndBoxJig()
+    {
+        var session = new InteractiveCommandSession();
+        session.Start(InteractiveCommandKind.Box);
+        Assert.Contains("[Center]", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Center" && k.Keyword == "C");
+
+        session.Points.Add(V(0, 0));
+        session.RefreshJig();
+        Assert.Contains("[Cube/Length]", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Cube" && k.Keyword == "C");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Length" && k.Keyword == "L");
+        var baseJig = Assert.IsType<BoxJig>(session.ActiveJig);
+        Assert.Equal(SamplerStatus.OK, baseJig.RunSampler(new JigPrompts { CursorPoint = V(80, 50), HasCursorPoint = true }));
+        Assert.True(baseJig.RunUpdate());
+        Assert.Equal(4, baseJig.GetPreviewEntities().Count());
+
+        session.Points.Add(V(80, 50));
+        session.RefreshJig();
+        Assert.Contains("[2Point]", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "2Point" && k.Keyword == "2P");
+        var heightJig = Assert.IsType<BoxJig>(session.ActiveJig);
+        Assert.Equal(SamplerStatus.OK, heightJig.RunSampler(new JigPrompts { CursorPoint = new Vec3CLI { X = 80, Y = 50, Z = 40 }, HasCursorPoint = true }));
+        Assert.True(heightJig.RunUpdate());
+        Assert.Equal(12, heightJig.GetPreviewEntities().Count());
+
+        // Verify C++ BoxCommandCLI math (Center/Cube/Height)
+        var cube = BoxCommandCLI.ComputeCube(V(10, 20), 40.0, centerMode: true);
+        Assert.True(cube.IsValid);
+        Assert.True(cube.Is3D);
+        Assert.Equal(10f, cube.CenterX, 2);
+        Assert.Equal(20f, cube.CenterY, 2);
+        Assert.Equal(40f, cube.Dx, 2);
+        Assert.Equal(40f, cube.Dz, 2);
+
+        // Verify 3D ray-to-Z-axis height projection for BOX height stage
+        float hRay = BoxCommandCLI.ComputeHeightFromRay(
+            V(80, 50), 0f,
+            new Vec3CLI { X = 180, Y = 50, Z = 60 },
+            new Vec3CLI { X = -1, Y = 0, Z = 0 });
+        Assert.Equal(60f, hRay, 2);
+    }
 }

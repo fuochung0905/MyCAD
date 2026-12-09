@@ -14,6 +14,8 @@ struct Arc3PointResult {
 class ArcGeometryBuilder {
 public:
     static Arc3PointResult BuildFromThreePoints(const Vec3& p1, const Vec3& p2, const Vec3& p3);
+    static Arc3PointResult BuildFromCenterStartEnd(const Vec3& center, const Vec3& start, const Vec3& end_or_cursor, bool reverse_direction = false);
+    static Arc3PointResult BuildFromStartEndRadius(const Vec3& start, const Vec3& end, double radius, bool reverse_direction = false);
 };
 
 }} 

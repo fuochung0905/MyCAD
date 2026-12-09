@@ -25,4 +25,53 @@ ArcBuildResultCLI ArcCommandCLI::BuildFromThreePoints(Vec3CLI p1, Vec3CLI p2, Ve
     return res;
 }
 
+ArcBuildResultCLI ArcCommandCLI::BuildFromCenterStartEnd(Vec3CLI center, Vec3CLI start, Vec3CLI endOrCursor, bool reverseDirection)
+{
+    ArcBuildResultCLI res{};
+    Vec3 nc = { center.X, center.Y, center.Z };
+    Vec3 ns = { start.X, start.Y, start.Z };
+    Vec3 ne = { endOrCursor.X, endOrCursor.Y, endOrCursor.Z };
+    Vec3 outCenter{};
+    float radius = 0.0f, startRad = 0.0f, endRad = 0.0f;
+
+    if (!cad_cmd_arc_from_center_start_end(&nc, &ns, &ne, reverseDirection ? 1 : 0, &outCenter, &radius, &startRad, &endRad))
+    {
+        res.IsValid = false;
+        return res;
+    }
+
+    res.IsValid = true;
+    Vec3CLI c;
+    c.X = outCenter.x; c.Y = outCenter.y; c.Z = outCenter.z;
+    res.Center = c;
+    res.Radius = radius;
+    res.StartAngleRad = startRad;
+    res.EndAngleRad = endRad;
+    return res;
+}
+
+ArcBuildResultCLI ArcCommandCLI::BuildFromStartEndRadius(Vec3CLI start, Vec3CLI end, double radius, bool reverseDirection)
+{
+    ArcBuildResultCLI res{};
+    Vec3 ns = { start.X, start.Y, start.Z };
+    Vec3 ne = { end.X, end.Y, end.Z };
+    Vec3 outCenter{};
+    float outRadius = 0.0f, startRad = 0.0f, endRad = 0.0f;
+
+    if (!cad_cmd_arc_from_start_end_radius(&ns, &ne, radius, reverseDirection ? 1 : 0, &outCenter, &outRadius, &startRad, &endRad))
+    {
+        res.IsValid = false;
+        return res;
+    }
+
+    res.IsValid = true;
+    Vec3CLI c;
+    c.X = outCenter.x; c.Y = outCenter.y; c.Z = outCenter.z;
+    res.Center = c;
+    res.Radius = outRadius;
+    res.StartAngleRad = startRad;
+    res.EndAngleRad = endRad;
+    return res;
+}
+
 }} // namespace MyCAD::NativeCLI

@@ -164,6 +164,20 @@ CAD_API int32_t cad_cmd_arc_from_3points(
     float* out_start_rad, float* out_end_rad
 );
 
+CAD_API int32_t cad_cmd_arc_from_center_start_end(
+    const Vec3* center, const Vec3* start, const Vec3* end_or_cursor,
+    int32_t reverse_direction,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad
+);
+
+CAD_API int32_t cad_cmd_arc_from_start_end_radius(
+    const Vec3* start, const Vec3* end, double radius,
+    int32_t reverse_direction,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad
+);
+
 CAD_API void cad_cmd_rotate_2d(
     float* vertices, int32_t float_count,
     float offset_x, float offset_y,

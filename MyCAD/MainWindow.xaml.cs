@@ -1347,6 +1347,10 @@ namespace MyCAD.CSharp
             {
                 plJig.ReverseArcDirection = (GetAsyncKeyState(0x11) & 0x8000) != 0; // Hold Ctrl to switch arc direction
             }
+            else if (jig is ArcJig arcJig)
+            {
+                arcJig.ReverseArcDirection = (GetAsyncKeyState(0x11) & 0x8000) != 0; // Hold Ctrl to switch arc direction
+            }
             _jigPrompts.CursorPoint = cursorWorldPt;
             _jigPrompts.HasCursorPoint = true;
             _jigPrompts.PendingKeyword = null;
@@ -1956,6 +1960,71 @@ namespace MyCAD.CSharp
                 }
             }
 
+            // ARC [Center/End/Radius] options
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Arc)
+            {
+                if (_interactive.Points.Count == 0 && _interactive.ArcMode == ArcInputMode.ThreePoint &&
+                    (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CENTER", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _interactive.ArcMode = ArcInputMode.CenterFirst;
+                    _interactive.RefreshJig();
+                    SyncCommandLineUi();
+                    Log($"> {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (_interactive.Points.Count == 1 && _interactive.ArcMode == ArcInputMode.ThreePoint)
+                {
+                    if (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CENTER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.ArcMode = ArcInputMode.CenterAfterStart;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("E", StringComparison.OrdinalIgnoreCase) || input.Equals("END", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.ArcMode = ArcInputMode.EndAfterStart;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                if (_interactive.Points.Count == 2)
+                {
+                    if (_interactive.ArcMode == ArcInputMode.EndAfterStart &&
+                        (input.Equals("R", StringComparison.OrdinalIgnoreCase) || input.Equals("RADIUS", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _interactive.ArcMode = ArcInputMode.EndAfterStartAwaitingRadius;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.ArcMode == ArcInputMode.EndAfterStartAwaitingRadius)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double radVal) && radVal > 1e-4)
+                        {
+                            bool rev = (GetAsyncKeyState(0x11) & 0x8000) != 0;
+                            var ent = ArcCommandService.BuildArcFromStartEndRadius(
+                                _interactive.Points[0], _interactive.Points[1], radVal, rev, out string msg);
+                            if (ent != null)
+                            {
+                                AddAcDbEntity("Arc", "Arc", ent, 0, 0, 0);
+                                Log(msg);
+                                CancelInteractiveCommand();
+                                return;
+                            }
+                            Log($"> {msg} {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid radius '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+            }
+
             // CIRCLE [Diameter] option
             if (_interactive.ActiveCommand == InteractiveCommandKind.Circle && _interactive.Points.Count == 1)
             {
@@ -2172,10 +2241,25 @@ namespace MyCAD.CSharp
                     }
                     else
                     {
-                        var p1 = _interactive.Points[0];
-                        var p2 = _interactive.Points[1];
-                        var p3 = _interactive.Points[2];
-                        CreateThreePointArc(p1, p2, p3);
+                        var p0 = _interactive.Points[0];
+                        var p1 = _interactive.Points[1];
+                        var p2 = _interactive.Points[2];
+                        bool rev = (GetAsyncKeyState(0x11) & 0x8000) != 0;
+                        switch (_interactive.ArcMode)
+                        {
+                            case ArcInputMode.CenterFirst:
+                                CreateCenterStartEndArc(p0, p1, p2, rev);
+                                break;
+                            case ArcInputMode.CenterAfterStart:
+                                CreateCenterStartEndArc(p1, p0, p2, rev);
+                                break;
+                            case ArcInputMode.EndAfterStart:
+                                CreateCenterStartEndArc(p2, p0, p1, rev);
+                                break;
+                            default:
+                                CreateThreePointArc(p0, p1, p2);
+                                break;
+                        }
                         CancelInteractiveCommand();
                     }
                     break;
@@ -2532,6 +2616,13 @@ namespace MyCAD.CSharp
         private void CreateThreePointArc(Vec3CLI p1, Vec3CLI p2, Vec3CLI p3)
         {
             var ent = ArcCommandService.BuildArcOrFallbackLine(p1, p2, p3, out string msg);
+            AddAcDbEntity(ent is AcDbArcCLI ? "Arc" : "ArcLine", ent is AcDbArcCLI ? "Arc" : "Line", ent, 0, 0, 0);
+            Log(msg);
+        }
+
+        private void CreateCenterStartEndArc(Vec3CLI center, Vec3CLI start, Vec3CLI end, bool reverseDirection)
+        {
+            var ent = ArcCommandService.BuildArcFromCenterStartEnd(center, start, end, reverseDirection, out string msg);
             AddAcDbEntity(ent is AcDbArcCLI ? "Arc" : "ArcLine", ent is AcDbArcCLI ? "Arc" : "Line", ent, 0, 0, 0);
             Log(msg);
         }

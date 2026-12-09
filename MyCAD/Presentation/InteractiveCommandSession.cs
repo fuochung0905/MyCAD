@@ -48,12 +48,22 @@ namespace MyCAD.CSharp.Presentation
         SecondPtEndpoint
     }
 
+    public enum ArcInputMode
+    {
+        ThreePoint,
+        CenterFirst,
+        CenterAfterStart,
+        EndAfterStart,
+        EndAfterStartAwaitingRadius
+    }
+
     public sealed class InteractiveCommandSession
     {
         public InteractiveCommandKind ActiveCommand { get; private set; } = InteractiveCommandKind.None;
         public bool IsActive => ActiveCommand != InteractiveCommandKind.None;
         public List<Vec3CLI> Points { get; } = new();
         public bool CircleDiameterMode { get; set; }
+        public ArcInputMode ArcMode { get; set; } = ArcInputMode.ThreePoint;
         public bool MirrorAwaitingEraseConfirm { get; set; }
         public List<double> PlineBulges { get; } = new();
         public bool PlineArcMode { get; set; }
@@ -99,6 +109,7 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingHalfwidth = false;
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
+            ArcMode = ArcInputMode.ThreePoint;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
             PolygonHasOption = false;
@@ -115,7 +126,7 @@ namespace MyCAD.CSharp.Presentation
                 InteractiveCommandKind.Polyline => "PLINE Specify start point:",
                 InteractiveCommandKind.Circle => "CIRCLE Specify center point for circle:",
                 InteractiveCommandKind.Rectangle => "RECTANG Specify first corner point:",
-                InteractiveCommandKind.Arc => "ARC Specify start point of arc:",
+                InteractiveCommandKind.Arc => "ARC Specify start point of arc or [Center]:",
                 InteractiveCommandKind.Polygon => $"POLYGON Enter number of sides <{PolygonSides}>:",
                 InteractiveCommandKind.Ellipse => "ELLIPSE Specify axis endpoint of ellipse:",
                 InteractiveCommandKind.MText => "MTEXT Specify first corner:",
@@ -151,6 +162,7 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingHalfwidth = false;
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
+            ArcMode = ArcInputMode.ThreePoint;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
             PolygonHasOption = false;
@@ -200,8 +212,8 @@ namespace MyCAD.CSharp.Presentation
                 InteractiveCommandKind.Zoom => new RectangleJig(Points[0]),
                 InteractiveCommandKind.MText => MTextAwaitingText ? null : new RectangleJig(Points[0]),
                 InteractiveCommandKind.Arc => Points.Count == 1
-                    ? new ArcJig(Points[0])
-                    : new ArcJig(Points[0], Points[1]),
+                    ? new ArcJig(Points[0], null, ArcMode)
+                    : new ArcJig(Points[0], Points[1], ArcMode),
                 InteractiveCommandKind.Polygon => PolygonHasOption
                     ? new PolygonJig(Points[0], PolygonSides, PolygonCircumscribed)
                     : null,
@@ -374,6 +386,21 @@ namespace MyCAD.CSharp.Presentation
                 case InteractiveCommandKind.Circle:
                     if (Points.Count == 1 && !CircleDiameterMode) list.Add(("Diameter", "D"));
                     break;
+                case InteractiveCommandKind.Arc:
+                    if (Points.Count == 0 && ArcMode == ArcInputMode.ThreePoint)
+                    {
+                        list.Add(("Center", "C"));
+                    }
+                    else if (Points.Count == 1 && ArcMode == ArcInputMode.ThreePoint)
+                    {
+                        list.Add(("Center", "C"));
+                        list.Add(("End", "E"));
+                    }
+                    else if (Points.Count == 2 && ArcMode == ArcInputMode.EndAfterStart)
+                    {
+                        list.Add(("Radius", "R"));
+                    }
+                    break;
                 case InteractiveCommandKind.Polygon:
                     if (Points.Count == 1 && !PolygonHasOption)
                     {
@@ -451,9 +478,26 @@ namespace MyCAD.CSharp.Presentation
                     : "RECTANG Specify other corner point (or @X,Y):",
                 InteractiveCommandKind.Arc => Points.Count switch
                 {
-                    0 => "ARC Specify start point of arc:",
-                    1 => "ARC Specify second point of arc:",
-                    _ => "ARC Specify end point of arc:"
+                    0 => ArcMode == ArcInputMode.CenterFirst
+                        ? "ARC Specify center point of arc:"
+                        : "ARC Specify start point of arc or [Center]:",
+                    1 => ArcMode switch
+                    {
+                        ArcInputMode.CenterFirst => "ARC Specify start point of arc:",
+                        ArcInputMode.CenterAfterStart => "ARC Specify center point of arc:",
+                        ArcInputMode.EndAfterStart => "ARC Specify end point of arc:",
+                        _ => "ARC Specify second point of arc or [Center/End]:"
+                    },
+                    _ => ArcMode switch
+                    {
+                        ArcInputMode.CenterFirst or ArcInputMode.CenterAfterStart
+                            => "ARC Specify end point of arc (hold Ctrl to switch direction):",
+                        ArcInputMode.EndAfterStart
+                            => "ARC Specify center point of arc or [Radius] (hold Ctrl to switch direction):",
+                        ArcInputMode.EndAfterStartAwaitingRadius
+                            => "ARC Specify radius of arc (hold Ctrl to switch direction):",
+                        _ => "ARC Specify end point of arc:"
+                    }
                 },
                 InteractiveCommandKind.Polygon => !PolygonHasSides
                     ? $"POLYGON Enter number of sides <{PolygonSides}>:"

@@ -246,8 +246,59 @@ public class CadJigTests
         // Arc sub-options in PolylineCommandCLI (Angle, Direction, Radius, Second pt, Center)
         Assert.Equal(1.0, PolylineCommandCLI.ComputeBulgeFromAngle(180.0), 4);
         Assert.True(Math.Abs(PolylineCommandCLI.ComputeBulgeFromRadius(V(0, 0), V(100, 0), 50.0, false) - 1.0) < 0.01);
-        Assert.Equal(-1.0, PolylineCommandCLI.ComputeBulgeFromSecondPoint(V(0, 0), V(50, -50), V(100, 0)), 3);
+        Assert.Equal(1.0, PolylineCommandCLI.ComputeBulgeFromSecondPoint(V(0, 0), V(50, -50), V(100, 0)), 3);
         Assert.Equal(1.0, PolylineCommandCLI.ComputeBulgeFromCenter(V(0, 0), V(50, 0), V(100, 0), false), 3);
         Assert.True(PolylineCommandCLI.ComputeBulgeFromDirection(V(0, 0), V(0, 10), V(100, 0), false) < 0);
+    }
+
+    [Fact]
+    public void ArcCommand_SupportsCenterEndAndRadiusOptions()
+    {
+        // 1. BuildFromCenterStartEnd (CCW vs Ctrl-reversed CW)
+        var ccw = ArcCommandCLI.BuildFromCenterStartEnd(V(0, 0), V(100, 0), V(0, 100), reverseDirection: false);
+        Assert.True(ccw.IsValid);
+        Assert.Equal(100f, ccw.Radius, 2);
+        Assert.True(ccw.EndAngleRad > ccw.StartAngleRad);
+        Assert.Equal(Math.PI / 2, ccw.EndAngleRad - ccw.StartAngleRad, 3);
+
+        var cw = ArcCommandCLI.BuildFromCenterStartEnd(V(0, 0), V(100, 0), V(0, 100), reverseDirection: true);
+        Assert.True(cw.IsValid);
+        Assert.True(cw.EndAngleRad > cw.StartAngleRad);
+        Assert.Equal(3 * Math.PI / 2, cw.EndAngleRad - cw.StartAngleRad, 3);
+
+        // 2. BuildFromStartEndRadius
+        var rArc = ArcCommandCLI.BuildFromStartEndRadius(V(0, 0), V(100, 0), 50.0, reverseDirection: false);
+        Assert.True(rArc.IsValid);
+        Assert.Equal(50f, rArc.Radius, 2);
+        Assert.Equal(50f, rArc.Center.X, 2);
+        Assert.Equal(0f, rArc.Center.Y, 2);
+
+        // Radius smaller than half chord should be invalid
+        var badArc = ArcCommandCLI.BuildFromStartEndRadius(V(0, 0), V(100, 0), 10.0, reverseDirection: false);
+        Assert.False(badArc.IsValid);
+
+        // 3. InteractiveCommandSession ARC prompts and ArcJig preview
+        var session = new InteractiveCommandSession();
+        session.Start(InteractiveCommandKind.Arc);
+        Assert.Contains("[Center]", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Center" && k.Keyword == "C");
+
+        session.Points.Add(V(0, 0));
+        session.RefreshJig();
+        Assert.Contains("[Center/End]", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Center" && k.Keyword == "C");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "End" && k.Keyword == "E");
+        Assert.IsType<ArcJig>(session.ActiveJig);
+
+        session.ArcMode = ArcInputMode.CenterAfterStart;
+        session.Points.Add(V(50, 0));
+        session.RefreshJig();
+        Assert.Contains("hold Ctrl to switch direction", session.CurrentPrompt);
+        var arcJig = Assert.IsType<ArcJig>(session.ActiveJig);
+        var prompts = new JigPrompts { CursorPoint = V(50, 50), HasCursorPoint = true };
+        Assert.Equal(SamplerStatus.OK, arcJig.RunSampler(prompts));
+        Assert.True(arcJig.RunUpdate());
+        var previewArc = Assert.IsType<AcDbArcCLI>(arcJig.GetPreviewEntities().Last().Entity);
+        Assert.Equal(50.0, previewArc.Radius, 2);
     }
 }

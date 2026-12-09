@@ -463,19 +463,36 @@ namespace MyCAD.CSharp.Presentation
     {
         private readonly Vec3CLI _p1;
         private readonly Vec3CLI? _p2;
+        private readonly ArcInputMode _mode;
         private Vec3CLI _cursor;
         private bool _hasSample;
+        private bool _lastReverse;
         private AcDbEntityCLI? _preview;
 
-        public ArcJig(Vec3CLI p1, Vec3CLI? p2 = null)
+        public bool ReverseArcDirection { get; set; }
+
+        public ArcJig(Vec3CLI p1, Vec3CLI? p2 = null, ArcInputMode mode = ArcInputMode.ThreePoint)
         {
             _p1 = p1;
             _p2 = p2;
+            _mode = mode;
+        }
+
+        private Vec3CLI GetBasePoint()
+        {
+            if (!_p2.HasValue) return _p1;
+            return _mode switch
+            {
+                ArcInputMode.CenterFirst => _p1,
+                ArcInputMode.CenterAfterStart => _p2.Value,
+                ArcInputMode.EndAfterStart or ArcInputMode.EndAfterStartAwaitingRadius => _p1,
+                _ => _p2.Value
+            };
         }
 
         protected override SamplerStatus Sampler(JigPrompts prompts)
         {
-            var basePt = _p2 ?? _p1;
+            var basePt = GetBasePoint();
             var res = prompts.AcquirePoint(new JigPromptPointOptions
             {
                 Message = _p2.HasValue ? "Specify end point of arc:" : "Specify second point of arc:",
@@ -483,10 +500,12 @@ namespace MyCAD.CSharp.Presentation
                 UseBasePoint = true
             });
             if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
-            if (_hasSample && PointsEqual(_cursor, res.Value)) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value) && _lastReverse == ReverseArcDirection)
+                return SamplerStatus.NoChange;
 
             _cursor = res.Value;
             _hasSample = true;
+            _lastReverse = ReverseArcDirection;
             return SamplerStatus.OK;
         }
 
@@ -499,13 +518,44 @@ namespace MyCAD.CSharp.Presentation
                 return true;
             }
 
-            if (InteractiveCommandSession.Distance(_p2.Value, _cursor) < 1e-4) return false;
-            _preview = ArcCommandService.BuildArcOrFallbackLine(_p1, _p2.Value, _cursor, out _);
-            return _preview != null;
+            switch (_mode)
+            {
+                case ArcInputMode.CenterFirst:
+                    if (InteractiveCommandSession.Distance(_p1, _cursor) < 1e-4) return false;
+                    _preview = ArcCommandService.BuildArcFromCenterStartEnd(_p1, _p2.Value, _cursor, ReverseArcDirection, out _);
+                    return _preview != null;
+                case ArcInputMode.CenterAfterStart:
+                    if (InteractiveCommandSession.Distance(_p2.Value, _cursor) < 1e-4) return false;
+                    _preview = ArcCommandService.BuildArcFromCenterStartEnd(_p2.Value, _p1, _cursor, ReverseArcDirection, out _);
+                    return _preview != null;
+                case ArcInputMode.EndAfterStart:
+                    if (InteractiveCommandSession.Distance(_p1, _cursor) < 1e-4) return false;
+                    _preview = ArcCommandService.BuildArcFromCenterStartEnd(_cursor, _p1, _p2.Value, ReverseArcDirection, out _);
+                    return _preview != null;
+                case ArcInputMode.EndAfterStartAwaitingRadius:
+                    _preview = new AcDbLineCLI(_p1, _p2.Value);
+                    return true;
+                default:
+                    if (InteractiveCommandSession.Distance(_p2.Value, _cursor) < 1e-4) return false;
+                    _preview = ArcCommandService.BuildArcOrFallbackLine(_p1, _p2.Value, _cursor, out _);
+                    return _preview != null;
+            }
         }
 
         public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
         {
+            if (_p2.HasValue && _hasSample)
+            {
+                if (_mode == ArcInputMode.CenterFirst)
+                    yield return (new AcDbLineCLI(_p1, _cursor), 0xFFB870u);
+                else if (_mode == ArcInputMode.CenterAfterStart)
+                    yield return (new AcDbLineCLI(_p2.Value, _cursor), 0xFFB870u);
+                else if (_mode == ArcInputMode.EndAfterStart)
+                {
+                    yield return (new AcDbLineCLI(_cursor, _p1), 0xFFB870u);
+                    yield return (new AcDbLineCLI(_cursor, _p2.Value), 0xFFB870u);
+                }
+            }
             if (_preview != null)
                 yield return (_preview, 0x00E5FFu);
         }
@@ -518,7 +568,7 @@ namespace MyCAD.CSharp.Presentation
                 angleDeg = 0;
                 return false;
             }
-            ComputeDistanceAndAngle(_p2 ?? _p1, _cursor, out distance, out angleDeg);
+            ComputeDistanceAndAngle(GetBasePoint(), _cursor, out distance, out angleDeg);
             return true;
         }
     }

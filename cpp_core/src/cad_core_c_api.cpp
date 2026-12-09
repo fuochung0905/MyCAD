@@ -354,6 +354,38 @@ CAD_API int32_t cad_cmd_arc_from_3points(
     return 1;
 }
 
+CAD_API int32_t cad_cmd_arc_from_center_start_end(
+    const Vec3* center, const Vec3* start, const Vec3* end_or_cursor,
+    int32_t reverse_direction,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad)
+{
+    if (!center || !start || !end_or_cursor) return 0;
+    auto res = MyCAD::Commands::ArcGeometryBuilder::BuildFromCenterStartEnd(*center, *start, *end_or_cursor, reverse_direction != 0);
+    if (!res.is_valid) return 0;
+    if (out_center) *out_center = res.center;
+    if (out_radius) *out_radius = res.radius;
+    if (out_start_rad) *out_start_rad = res.start_angle_rad;
+    if (out_end_rad) *out_end_rad = res.end_angle_rad;
+    return 1;
+}
+
+CAD_API int32_t cad_cmd_arc_from_start_end_radius(
+    const Vec3* start, const Vec3* end, double radius,
+    int32_t reverse_direction,
+    Vec3* out_center, float* out_radius,
+    float* out_start_rad, float* out_end_rad)
+{
+    if (!start || !end) return 0;
+    auto res = MyCAD::Commands::ArcGeometryBuilder::BuildFromStartEndRadius(*start, *end, radius, reverse_direction != 0);
+    if (!res.is_valid) return 0;
+    if (out_center) *out_center = res.center;
+    if (out_radius) *out_radius = res.radius;
+    if (out_start_rad) *out_start_rad = res.start_angle_rad;
+    if (out_end_rad) *out_end_rad = res.end_angle_rad;
+    return 1;
+}
+
 CAD_API void cad_cmd_rotate_2d(
     float* vertices, int32_t float_count,
     float offset_x, float offset_y,

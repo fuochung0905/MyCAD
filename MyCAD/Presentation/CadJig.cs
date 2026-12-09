@@ -202,6 +202,149 @@ namespace MyCAD.CSharp.Presentation
         }
     }
 
+    public sealed class PolylineJig : EntityJig
+    {
+        private readonly IReadOnlyList<Vec3CLI> _points;
+        private readonly IReadOnlyList<double> _bulges;
+        private readonly bool _arcMode;
+        private readonly PlineArcSubMode _arcSubMode;
+        private readonly double _arcParamScalar;
+        private readonly Vec3CLI _arcParamPoint;
+        private readonly bool _freezePreview;
+        private Vec3CLI _cursor;
+        private bool _hasSample;
+        private bool _lastReverse;
+
+        public bool ReverseArcDirection { get; set; }
+
+        public PolylineJig(
+            IReadOnlyList<Vec3CLI> points,
+            IReadOnlyList<double> bulges,
+            bool arcMode,
+            PlineArcSubMode arcSubMode = PlineArcSubMode.None,
+            double arcParamScalar = 0.0,
+            Vec3CLI arcParamPoint = default,
+            bool freezePreview = false)
+            : base(new AcDbPolylineCLI(closed: false))
+        {
+            _points = points;
+            _bulges = bulges;
+            _arcMode = arcMode;
+            _arcSubMode = arcSubMode;
+            _arcParamScalar = arcParamScalar;
+            _arcParamPoint = arcParamPoint;
+            _freezePreview = freezePreview;
+            _cursor = points.Count > 0 ? points[^1] : new Vec3CLI();
+        }
+
+        public Vec3CLI GetEffectiveEndPoint()
+        {
+            if (_points.Count == 0) return _cursor;
+            if (_arcMode && _arcSubMode == PlineArcSubMode.CenterEndpoint)
+                return PolylineCommandCLI.ComputeCenterArcEndpoint(_points[^1], _arcParamPoint, _cursor);
+            return _cursor;
+        }
+
+        public double ComputeCurrentBulge()
+        {
+            if (!_arcMode || _points.Count == 0 || _freezePreview) return 0.0;
+            if (_arcSubMode is PlineArcSubMode.AwaitingCenter or PlineArcSubMode.AwaitingDirection or PlineArcSubMode.AwaitingSecondPt)
+                return 0.0; // straight guide line while picking parameter point, while keeping previous segments visible
+
+            Vec3CLI startPt = _points[^1];
+            Vec3CLI endPt = GetEffectiveEndPoint();
+            switch (_arcSubMode)
+            {
+                case PlineArcSubMode.AngleEndpoint:
+                    return PolylineCommandCLI.ComputeBulgeFromAngle(_arcParamScalar);
+                case PlineArcSubMode.DirectionEndpoint:
+                    return PolylineCommandCLI.ComputeBulgeFromDirection(startPt, _arcParamPoint, endPt, ReverseArcDirection);
+                case PlineArcSubMode.RadiusEndpoint:
+                    return PolylineCommandCLI.ComputeBulgeFromRadius(startPt, endPt, _arcParamScalar, ReverseArcDirection);
+                case PlineArcSubMode.SecondPtEndpoint:
+                    return PolylineCommandCLI.ComputeBulgeFromSecondPoint(startPt, _arcParamPoint, endPt);
+                case PlineArcSubMode.CenterEndpoint:
+                    return PolylineCommandCLI.ComputeBulgeFromCenter(startPt, _arcParamPoint, endPt, ReverseArcDirection);
+                default:
+                    bool hasPrev = _points.Count >= 2;
+                    Vec3CLI prevPt = hasPrev ? _points[^2] : new Vec3CLI();
+                    return PolylineCommandCLI.ComputeTangentBulge(hasPrev, prevPt, startPt, endPt, ReverseArcDirection);
+            }
+        }
+
+        protected override SamplerStatus Sampler(JigPrompts prompts)
+        {
+            var basePt = _points.Count > 0 ? _points[^1] : new Vec3CLI();
+            var res = prompts.AcquirePoint(new JigPromptPointOptions
+            {
+                Message = _arcMode ? "Specify endpoint of arc:" : "Specify next point:",
+                BasePoint = basePt,
+                UseBasePoint = _points.Count > 0
+            });
+            if (res.Status != PromptStatus.OK) return SamplerStatus.NoChange;
+            if (_hasSample && PointsEqual(_cursor, res.Value) && _lastReverse == ReverseArcDirection)
+                return SamplerStatus.NoChange;
+
+            _cursor = res.Value;
+            _lastReverse = ReverseArcDirection;
+            _hasSample = true;
+            return SamplerStatus.OK;
+        }
+
+        protected override bool Update()
+        {
+            if (_points.Count == 0) return false;
+            var poly = (AcDbPolylineCLI)Entity;
+            poly.Elevation = _points[0].Z;
+            poly.Vertices.Clear();
+
+            for (int i = 0; i < _points.Count; i++)
+            {
+                double b = (i == _points.Count - 1)
+                    ? (_freezePreview ? 0.0 : ComputeCurrentBulge())
+                    : (i < _bulges.Count ? _bulges[i] : 0.0);
+                poly.Vertices.Add(new PolylineVertexCLI
+                {
+                    X = _points[i].X,
+                    Y = _points[i].Y,
+                    Bulge = b
+                });
+            }
+            if (!_freezePreview)
+            {
+                Vec3CLI endPt = GetEffectiveEndPoint();
+                poly.Vertices.Add(new PolylineVertexCLI
+                {
+                    X = endPt.X,
+                    Y = endPt.Y,
+                    Bulge = 0.0
+                });
+            }
+            return poly.Vertices.Count >= 2;
+        }
+
+        public override IEnumerable<(AcDbEntityCLI Entity, uint ColorRgb)> GetPreviewEntities()
+        {
+            yield return (Entity, PreviewColorRgb);
+            if (_arcMode && _arcSubMode == PlineArcSubMode.CenterEndpoint && !_freezePreview)
+            {
+                yield return (new AcDbLineCLI(_arcParamPoint, _cursor), 0xFFB020u);
+            }
+        }
+
+        public override bool TryGetDynamicReadout(out double distance, out double angleDeg)
+        {
+            if (!_hasSample || _points.Count == 0)
+            {
+                distance = 0;
+                angleDeg = 0;
+                return false;
+            }
+            ComputeDistanceAndAngle(_points[^1], _cursor, out distance, out angleDeg);
+            return true;
+        }
+    }
+
     public sealed class CircleJig : EntityJig
     {
         private readonly Vec3CLI _center;
@@ -802,10 +945,10 @@ namespace MyCAD.CSharp.Presentation
             if (jig is not TransformPreviewJig)
             {
                 var segPts = new List<Vec3CLI>();
-                uint color = 0x00E5FFu;
+                uint? color = null;
                 foreach (var (entity, colorRgb) in jig.GetPreviewEntities())
                 {
-                    color = colorRgb;
+                    color ??= colorRgb;
                     var mesh = entity.ToMesh();
                     if (mesh == null) continue;
                     var verts = mesh.Vertices;
@@ -824,7 +967,7 @@ namespace MyCAD.CSharp.Presentation
                         }
                     }
                 }
-                _attachedViewport?.SetJigSegments(segPts.ToArray(), color);
+                _attachedViewport?.SetJigSegments(segPts.ToArray(), color ?? 0x00E5FFu);
                 return true;
             }
 

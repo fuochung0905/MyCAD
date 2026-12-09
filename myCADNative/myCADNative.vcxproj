@@ -141,6 +141,7 @@
     <ClInclude Include="..\cpp_core\include\commands\CommandLine\CommandLineEngine.h" />
     <ClInclude Include="..\cpp_core\include\commands\Mirror\MirrorTransformBuilder.h" />
     <ClInclude Include="..\cpp_core\include\commands\Move\MoveTransformBuilder.h" />
+    <ClInclude Include="..\cpp_core\include\commands\Polyline\PolylineBuilder.h" />
     <ClInclude Include="..\cpp_core\include\commands\Rotate\RotateTransformBuilder.h" />
     <ClInclude Include="..\cpp_core\include\commands\Scale\ScaleTransformBuilder.h" />
   </ItemGroup>
@@ -205,6 +206,7 @@
     <ClCompile Include="..\cpp_core\src\commands\CommandLine\CommandLineEngine.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Mirror\MirrorTransformBuilder.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Move\MoveTransformBuilder.cpp" />
+    <ClCompile Include="..\cpp_core\src\commands\Polyline\PolylineBuilder.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Rotate\RotateTransformBuilder.cpp" />
     <ClCompile Include="..\cpp_core\src\commands\Scale\ScaleTransformBuilder.cpp" />
   </ItemGroup>

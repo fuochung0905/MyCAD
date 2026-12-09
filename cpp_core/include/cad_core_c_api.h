@@ -215,4 +215,56 @@ CAD_API int32_t cad_cmd_cmdline_resolve_point(
     float* out_x, float* out_y, float* out_z
 );
 
+CAD_API double cad_cmd_polyline_tangent_bulge(
+    int32_t has_prev_segment,
+    float prev_x, float prev_y,
+    float start_x, float start_y,
+    float end_x, float end_y,
+    int32_t reverse_direction
+);
+
+CAD_API double cad_cmd_polyline_angle_bulge(double included_angle_deg);
+
+CAD_API double cad_cmd_polyline_direction_bulge(
+    float start_x, float start_y,
+    float dir_x, float dir_y,
+    float end_x, float end_y,
+    int32_t reverse_direction
+);
+
+CAD_API double cad_cmd_polyline_radius_bulge(
+    float start_x, float start_y,
+    float end_x, float end_y,
+    double radius,
+    int32_t reverse_direction
+);
+
+CAD_API double cad_cmd_polyline_second_pt_bulge(
+    float start_x, float start_y,
+    float second_x, float second_y,
+    float end_x, float end_y
+);
+
+CAD_API double cad_cmd_polyline_center_bulge(
+    float start_x, float start_y,
+    float center_x, float center_y,
+    float end_x, float end_y,
+    int32_t reverse_direction
+);
+
+CAD_API void cad_cmd_polyline_center_endpoint(
+    float start_x, float start_y,
+    float center_x, float center_y,
+    float cursor_x, float cursor_y, float z,
+    float* out_x, float* out_y, float* out_z
+);
+
+CAD_API void cad_cmd_polyline_length_continuation(
+    int32_t has_prev_segment,
+    float prev_x, float prev_y,
+    float last_x, float last_y, float last_z,
+    double length,
+    float* out_x, float* out_y, float* out_z
+);
+
 } // extern "C"

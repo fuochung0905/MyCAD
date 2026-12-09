@@ -33,6 +33,21 @@ namespace MyCAD.CSharp.Presentation
         Zoom
     }
 
+    public enum PlineArcSubMode
+    {
+        None,
+        AwaitingAngle,
+        AngleEndpoint,
+        AwaitingCenter,
+        CenterEndpoint,
+        AwaitingDirection,
+        DirectionEndpoint,
+        AwaitingRadius,
+        RadiusEndpoint,
+        AwaitingSecondPt,
+        SecondPtEndpoint
+    }
+
     public sealed class InteractiveCommandSession
     {
         public InteractiveCommandKind ActiveCommand { get; private set; } = InteractiveCommandKind.None;
@@ -40,6 +55,15 @@ namespace MyCAD.CSharp.Presentation
         public List<Vec3CLI> Points { get; } = new();
         public bool CircleDiameterMode { get; set; }
         public bool MirrorAwaitingEraseConfirm { get; set; }
+        public List<double> PlineBulges { get; } = new();
+        public bool PlineArcMode { get; set; }
+        public PlineArcSubMode PlineArcSubMode { get; set; } = PlineArcSubMode.None;
+        public double PlineArcParamScalar { get; set; }
+        public Vec3CLI PlineArcParamPoint { get; set; }
+        public double PlineWidth { get; set; }
+        public bool PlineAwaitingWidth { get; set; }
+        public bool PlineAwaitingHalfwidth { get; set; }
+        public bool PlineAwaitingLength { get; set; }
         public int PolygonSides { get; set; } = 6;
         public bool PolygonHasSides { get; set; }
         public bool PolygonCircumscribed { get; set; }
@@ -66,6 +90,14 @@ namespace MyCAD.CSharp.Presentation
         {
             ActiveCommand = kind;
             Points.Clear();
+            PlineBulges.Clear();
+            PlineArcMode = false;
+            PlineArcSubMode = PlineArcSubMode.None;
+            PlineArcParamScalar = 0;
+            PlineArcParamPoint = new Vec3CLI();
+            PlineAwaitingWidth = false;
+            PlineAwaitingHalfwidth = false;
+            PlineAwaitingLength = false;
             CircleDiameterMode = false;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
@@ -110,6 +142,14 @@ namespace MyCAD.CSharp.Presentation
         {
             ActiveCommand = InteractiveCommandKind.None;
             Points.Clear();
+            PlineBulges.Clear();
+            PlineArcMode = false;
+            PlineArcSubMode = PlineArcSubMode.None;
+            PlineArcParamScalar = 0;
+            PlineArcParamPoint = new Vec3CLI();
+            PlineAwaitingWidth = false;
+            PlineAwaitingHalfwidth = false;
+            PlineAwaitingLength = false;
             CircleDiameterMode = false;
             MirrorAwaitingEraseConfirm = false;
             PolygonHasSides = false;
@@ -151,7 +191,10 @@ namespace MyCAD.CSharp.Presentation
             ActiveJig = ActiveCommand switch
             {
                 InteractiveCommandKind.Line => new LineJig(Points[^1]),
-                InteractiveCommandKind.Polyline => new LineJig(Points[^1]),
+                InteractiveCommandKind.Polyline => new PolylineJig(
+                    Points, PlineBulges, PlineArcMode, PlineArcSubMode, PlineArcParamScalar, PlineArcParamPoint,
+                    freezePreview: PlineAwaitingWidth || PlineAwaitingHalfwidth || PlineAwaitingLength ||
+                                   PlineArcSubMode is PlineArcSubMode.AwaitingAngle or PlineArcSubMode.AwaitingRadius),
                 InteractiveCommandKind.Circle => new CircleJig(Points[0]) { DiameterMode = CircleDiameterMode },
                 InteractiveCommandKind.Rectangle => new RectangleJig(Points[0]),
                 InteractiveCommandKind.Zoom => new RectangleJig(Points[0]),
@@ -305,8 +348,28 @@ namespace MyCAD.CSharp.Presentation
                     if (Points.Count >= 1) list.Add(("Undo", "U"));
                     break;
                 case InteractiveCommandKind.Polyline:
-                    if (Points.Count >= 2) list.Add(("Close", "C"));
-                    if (Points.Count >= 1) list.Add(("Undo", "U"));
+                    if (PlineArcMode)
+                    {
+                        list.Add(("Angle", "A"));
+                        list.Add(("CEnter", "CE"));
+                        if (Points.Count >= 2) list.Add(("CLose", "CL"));
+                        list.Add(("Direction", "D"));
+                        list.Add(("Halfwidth", "H"));
+                        list.Add(("Line", "L"));
+                        list.Add(("Radius", "R"));
+                        list.Add(("Second pt", "S"));
+                        if (Points.Count >= 1) list.Add(("Undo", "U"));
+                        list.Add(("Width", "W"));
+                    }
+                    else if (Points.Count >= 1)
+                    {
+                        list.Add(("Arc", "A"));
+                        if (Points.Count >= 2) list.Add(("Close", "C"));
+                        list.Add(("Halfwidth", "H"));
+                        list.Add(("Length", "LEN"));
+                        list.Add(("Undo", "U"));
+                        list.Add(("Width", "W"));
+                    }
                     break;
                 case InteractiveCommandKind.Circle:
                     if (Points.Count == 1 && !CircleDiameterMode) list.Add(("Diameter", "D"));
@@ -354,9 +417,32 @@ namespace MyCAD.CSharp.Presentation
                 InteractiveCommandKind.Line => Points.Count == 0
                     ? "LINE Specify first point:"
                     : (Points.Count == 1 ? "LINE Specify next point or [Undo]:" : "LINE Specify next point or [Close/Undo]:"),
-                InteractiveCommandKind.Polyline => Points.Count == 0
-                    ? "PLINE Specify start point:"
-                    : "PLINE Specify next point or [Close/Undo]:",
+                InteractiveCommandKind.Polyline => PlineAwaitingWidth
+                    ? $"PLINE Specify line width <{PlineWidth:F4}>:"
+                    : (PlineAwaitingHalfwidth
+                        ? $"PLINE Specify half-width <{PlineWidth * 0.5:F4}>:"
+                        : (PlineAwaitingLength
+                            ? "PLINE Specify length of segment:"
+                            : (Points.Count == 0
+                                ? "PLINE Specify start point:"
+                                : (PlineArcMode
+                                    ? PlineArcSubMode switch
+                                    {
+                                        PlineArcSubMode.AwaitingAngle => "PLINE Specify included angle:",
+                                        PlineArcSubMode.AngleEndpoint => "PLINE Specify endpoint of arc (with included angle):",
+                                        PlineArcSubMode.AwaitingCenter => "PLINE Specify center point of arc:",
+                                        PlineArcSubMode.CenterEndpoint => "PLINE Specify endpoint of arc (around center):",
+                                        PlineArcSubMode.AwaitingDirection => "PLINE Specify tangent direction for start point of arc:",
+                                        PlineArcSubMode.DirectionEndpoint => "PLINE Specify endpoint of arc:",
+                                        PlineArcSubMode.AwaitingRadius => "PLINE Specify radius of arc:",
+                                        PlineArcSubMode.RadiusEndpoint => "PLINE Specify endpoint of arc (with radius):",
+                                        PlineArcSubMode.AwaitingSecondPt => "PLINE Specify second point on arc:",
+                                        PlineArcSubMode.SecondPtEndpoint => "PLINE Specify end point of arc:",
+                                        _ => Points.Count >= 2
+                                            ? "PLINE Specify endpoint of arc (hold Ctrl to switch direction) or [Angle/CEnter/CLose/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]:"
+                                            : "PLINE Specify endpoint of arc (hold Ctrl to switch direction) or [Angle/CEnter/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]:"
+                                    }
+                                    : (Points.Count >= 2 ? "PLINE Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]:" : "PLINE Specify next point or [Arc/Halfwidth/Length/Undo/Width]:"))))),
                 InteractiveCommandKind.Circle => Points.Count == 0
                     ? "CIRCLE Specify center point for circle:"
                     : (CircleDiameterMode ? "CIRCLE Specify diameter of circle:" : "CIRCLE Specify radius of circle or [Diameter]:"),

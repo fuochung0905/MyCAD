@@ -1343,6 +1343,10 @@ namespace MyCAD.CSharp
             }
 
             _jigOverlay.Attach(GsViewportContainer.ActiveViewport);
+            if (jig is PolylineJig plJig)
+            {
+                plJig.ReverseArcDirection = (GetAsyncKeyState(0x11) & 0x8000) != 0; // Hold Ctrl to switch arc direction
+            }
             _jigPrompts.CursorPoint = cursorWorldPt;
             _jigPrompts.HasCursorPoint = true;
             _jigPrompts.PendingKeyword = null;
@@ -1383,6 +1387,7 @@ namespace MyCAD.CSharp
 
         private void SyncCommandLineUi()
         {
+            if (_interactive.IsActive) _forceJigRefresh = true;
             if (CommandPromptLabel != null)
             {
                 CommandPromptLabel.Text = _interactive.IsActive
@@ -1756,12 +1761,176 @@ namespace MyCAD.CSharp
                 }
             }
 
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Polyline)
+            {
+                if (_interactive.PlineAwaitingWidth)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double w) && w >= 0)
+                        _interactive.PlineWidth = w;
+                    _interactive.PlineAwaitingWidth = false;
+                    _interactive.RefreshJig();
+                    SyncCommandLineUi();
+                    Log($"> Current line-width is {_interactive.PlineWidth:F4}. {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (_interactive.PlineAwaitingHalfwidth)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double hw) && hw >= 0)
+                        _interactive.PlineWidth = hw * 2.0;
+                    _interactive.PlineAwaitingHalfwidth = false;
+                    _interactive.RefreshJig();
+                    SyncCommandLineUi();
+                    Log($"> Current line-width is {_interactive.PlineWidth:F4}. {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (_interactive.PlineAwaitingLength && _interactive.Points.Count >= 1)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double segLen))
+                    {
+                        bool hasPrev = _interactive.Points.Count >= 2;
+                        Vec3CLI prevPt = hasPrev ? _interactive.Points[^2] : new Vec3CLI();
+                        _interactive.PlineAwaitingLength = false;
+                        var nextPt = PolylineCommandCLI.ComputeLengthContinuation(
+                            hasPrev, prevPt, _interactive.Points[^1], segLen);
+                        HandleInteractivePoint(nextPt);
+                        return;
+                    }
+                    Log($"> Invalid length '{input}'. {_interactive.CurrentPrompt}");
+                    return;
+                }
+
+                if (_interactive.Points.Count >= 1)
+                {
+                    if (_interactive.PlineArcMode)
+                    {
+                        if (_interactive.PlineArcSubMode == PlineArcSubMode.AwaitingAngle)
+                        {
+                            if (InteractiveCommandSession.TryParseScalar(input, out double angDeg) && Math.Abs(angDeg) > 1e-4)
+                            {
+                                _interactive.PlineArcParamScalar = angDeg;
+                                _interactive.PlineArcSubMode = PlineArcSubMode.AngleEndpoint;
+                                _interactive.RefreshJig();
+                                SyncCommandLineUi();
+                                Log($"> {_interactive.CurrentPrompt}");
+                            }
+                            else Log($"> Invalid angle '{input}'. {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if (_interactive.PlineArcSubMode == PlineArcSubMode.AwaitingRadius)
+                        {
+                            if (InteractiveCommandSession.TryParseScalar(input, out double radVal) && radVal > 1e-4)
+                            {
+                                _interactive.PlineArcParamScalar = radVal;
+                                _interactive.PlineArcSubMode = PlineArcSubMode.RadiusEndpoint;
+                                _interactive.RefreshJig();
+                                SyncCommandLineUi();
+                                Log($"> {_interactive.CurrentPrompt}");
+                            }
+                            else Log($"> Invalid radius '{input}'. {_interactive.CurrentPrompt}");
+                            return;
+                        }
+
+                        if (input.Equals("A", StringComparison.OrdinalIgnoreCase) || input.Equals("ANGLE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcSubMode = PlineArcSubMode.AwaitingAngle;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if (input.Equals("CE", StringComparison.OrdinalIgnoreCase) || input.Equals("CENTER", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcSubMode = PlineArcSubMode.AwaitingCenter;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if ((input.Equals("CL", StringComparison.OrdinalIgnoreCase) || input.Equals("CLOSE", StringComparison.OrdinalIgnoreCase)) &&
+                            _interactive.Points.Count >= 2)
+                        {
+                            FinishInteractivePolyline(closed: true);
+                            return;
+                        }
+                        if (input.Equals("D", StringComparison.OrdinalIgnoreCase) || input.Equals("DIRECTION", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcSubMode = PlineArcSubMode.AwaitingDirection;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if (input.Equals("R", StringComparison.OrdinalIgnoreCase) || input.Equals("RADIUS", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcSubMode = PlineArcSubMode.AwaitingRadius;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if (input.Equals("S", StringComparison.OrdinalIgnoreCase) || input.Equals("SECOND", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcSubMode = PlineArcSubMode.AwaitingSecondPt;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        if (input.Equals("L", StringComparison.OrdinalIgnoreCase) || input.Equals("LINE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _interactive.PlineArcMode = false;
+                            _interactive.PlineArcSubMode = PlineArcSubMode.None;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                    }
+                    else if (input.Equals("A", StringComparison.OrdinalIgnoreCase) || input.Equals("ARC", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.PlineArcMode = true;
+                        _interactive.PlineArcSubMode = PlineArcSubMode.None;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("W", StringComparison.OrdinalIgnoreCase) || input.Equals("WIDTH", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.PlineAwaitingWidth = true;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("H", StringComparison.OrdinalIgnoreCase) || input.Equals("HALFWIDTH", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.PlineAwaitingHalfwidth = true;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("LEN", StringComparison.OrdinalIgnoreCase) || input.Equals("LENGTH", StringComparison.OrdinalIgnoreCase) ||
+                        (!_interactive.PlineArcMode && input.Equals("L", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _interactive.PlineAwaitingLength = true;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+            }
+
             // AutoCAD Undo segment option inside LINE / PLINE
             if ((input.Equals("U", StringComparison.OrdinalIgnoreCase) || input.Equals("UNDO", StringComparison.OrdinalIgnoreCase)) &&
                 (_interactive.ActiveCommand == InteractiveCommandKind.Line || _interactive.ActiveCommand == InteractiveCommandKind.Polyline) &&
                 _interactive.Points.Count > 0)
             {
                 _interactive.Points.RemoveAt(_interactive.Points.Count - 1);
+                if (_interactive.PlineBulges.Count > 0 && _interactive.PlineBulges.Count >= _interactive.Points.Count)
+                    _interactive.PlineBulges.RemoveAt(_interactive.PlineBulges.Count - 1);
                 _interactive.RefreshJig();
                 SyncCommandLineUi();
                 Log($"> Segment undone. {_interactive.CurrentPrompt}");
@@ -1901,6 +2070,54 @@ namespace MyCAD.CSharp
                     break;
 
                 case InteractiveCommandKind.Polyline:
+                    if (_interactive.PlineArcMode && _interactive.PlineArcSubMode is
+                        PlineArcSubMode.AwaitingCenter or PlineArcSubMode.AwaitingDirection or PlineArcSubMode.AwaitingSecondPt)
+                    {
+                        // This click was a parameter point (Center / Direction / Second pt), not the final arc vertex
+                        _interactive.Points.RemoveAt(_interactive.Points.Count - 1);
+                        _interactive.PlineArcParamPoint = pt;
+                        _interactive.PlineArcSubMode = _interactive.PlineArcSubMode switch
+                        {
+                            PlineArcSubMode.AwaitingCenter => PlineArcSubMode.CenterEndpoint,
+                            PlineArcSubMode.AwaitingDirection => PlineArcSubMode.DirectionEndpoint,
+                            _ => PlineArcSubMode.SecondPtEndpoint
+                        };
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        break;
+                    }
+                    if (_interactive.Points.Count >= 2)
+                    {
+                        if (_interactive.PlineArcMode && _interactive.PlineArcSubMode == PlineArcSubMode.CenterEndpoint)
+                        {
+                            // Project clicked endpoint onto circle (Center, R = |Start - Center|)
+                            Vec3CLI snappedEnd = PolylineCommandCLI.ComputeCenterArcEndpoint(
+                                _interactive.Points[^2], _interactive.PlineArcParamPoint, pt);
+                            _interactive.Points[^1] = snappedEnd;
+                            pt = snappedEnd;
+                        }
+                        double segBulge = 0.0;
+                        if (_interactive.PlineArcMode)
+                        {
+                            var segJig = new PolylineJig(
+                                _interactive.Points.Take(_interactive.Points.Count - 1).ToList(),
+                                _interactive.PlineBulges,
+                                true,
+                                _interactive.PlineArcSubMode,
+                                _interactive.PlineArcParamScalar,
+                                _interactive.PlineArcParamPoint)
+                            {
+                                ReverseArcDirection = (GetAsyncKeyState(0x11) & 0x8000) != 0
+                            };
+                            segJig.RunSampler(new JigPrompts { CursorPoint = pt, HasCursorPoint = true });
+                            segBulge = segJig.ComputeCurrentBulge();
+                        }
+                        while (_interactive.PlineBulges.Count < _interactive.Points.Count - 2)
+                            _interactive.PlineBulges.Add(0.0);
+                        _interactive.PlineBulges.Add(segBulge);
+                        _interactive.PlineArcSubMode = PlineArcSubMode.None;
+                    }
                     _interactive.RefreshJig();
                     SyncCommandLineUi();
                     Log($"> Point ({pt.X:F1}, {pt.Y:F1}, {pt.Z:F1}) added. {_interactive.CurrentPrompt}");
@@ -2390,8 +2607,12 @@ namespace MyCAD.CSharp
         private void FinishInteractivePolyline(bool closed)
         {
             var pl = new AcDbPolylineCLI(closed: closed);
-            foreach (var p in _interactive.Points)
-                pl.Vertices.Add(new PolylineVertexCLI { X = p.X, Y = p.Y });
+            for (int i = 0; i < _interactive.Points.Count; i++)
+            {
+                var p = _interactive.Points[i];
+                double b = i < _interactive.PlineBulges.Count ? _interactive.PlineBulges[i] : 0.0;
+                pl.Vertices.Add(new PolylineVertexCLI { X = p.X, Y = p.Y, Bulge = b });
+            }
             AddAcDbEntity("Polyline", "Polyline", pl, 0, 0, _interactive.Points[0].Z);
             CancelInteractiveCommand();
             Log($"> PLINE created ({pl.Vertices.Count} vertices, closed={closed}).");
@@ -2543,6 +2764,8 @@ namespace MyCAD.CSharp
             SyncCommandLineUi();
             CommandInput.Focus();
             JigTrace($"Begin cmd={kind} selected={selectedCount}");
+            if (kind == InteractiveCommandKind.Polyline)
+                Log($"> Current line-width is {_interactive.PlineWidth:F4}");
             Log($"> {_interactive.CurrentPrompt}");
         }
 

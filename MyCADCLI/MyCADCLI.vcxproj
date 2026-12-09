@@ -140,6 +140,7 @@
     <ClInclude Include="Commands\Array\ArrayCommandCLI.h" />
     <ClInclude Include="Commands\CommandLine\CommandLineCLI.h" />
     <ClInclude Include="Commands\Mirror\MirrorCommandCLI.h" />
+    <ClInclude Include="Commands\Polyline\PolylineCommandCLI.h" />
     <ClInclude Include="Commands\Rotate\RotateCommandCLI.h" />
     <ClInclude Include="Commands\Scale\ScaleCommandCLI.h" />
   </ItemGroup>
@@ -219,6 +220,7 @@
     <ClCompile Include="Commands\Array\ArrayCommandCLI.cpp" />
     <ClCompile Include="Commands\CommandLine\CommandLineCLI.cpp" />
     <ClCompile Include="Commands\Mirror\MirrorCommandCLI.cpp" />
+    <ClCompile Include="Commands\Polyline\PolylineCommandCLI.cpp" />
     <ClCompile Include="Commands\Rotate\RotateCommandCLI.cpp" />
     <ClCompile Include="Commands\Scale\ScaleCommandCLI.cpp" />
   </ItemGroup>

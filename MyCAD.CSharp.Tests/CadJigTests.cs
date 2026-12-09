@@ -209,4 +209,45 @@ public class CadJigTests
         Assert.Equal("PAN", mgr.ResolveCommand("P"));
         Assert.Equal("REGEN", mgr.ResolveCommand("RE"));
     }
+
+    [Fact]
+    public void PolylineJig_SupportsMultiSegmentAndArcBulge()
+    {
+        var pts = new List<Vec3CLI> { V(0, 0), V(100, 0) };
+        var bulges = new List<double> { 0.0 };
+        var jig = new PolylineJig(pts, bulges, arcMode: false);
+        var prompts = new JigPrompts { CursorPoint = V(100, 50), HasCursorPoint = true };
+        Assert.Equal(SamplerStatus.OK, jig.RunSampler(prompts));
+        Assert.True(jig.RunUpdate());
+        var pl = Assert.IsType<AcDbPolylineCLI>(jig.Entity);
+        Assert.Equal(3, pl.Vertices.Count);
+        Assert.Equal(0.0, pl.Vertices[1].Bulge, 4);
+        var arcJig = new PolylineJig(pts, bulges, arcMode: true);
+        Assert.Equal(SamplerStatus.OK, arcJig.RunSampler(prompts));
+        Assert.True(arcJig.RunUpdate());
+        var arcPl = Assert.IsType<AcDbPolylineCLI>(arcJig.Entity);
+        double normalBulge = arcPl.Vertices[1].Bulge;
+        Assert.True(Math.Abs(normalBulge) > 0.1);
+        var arcMesh = arcPl.ToMesh();
+        Assert.True(arcMesh.Edges.Length > 10);
+
+        arcJig.ReverseArcDirection = true;
+        Assert.Equal(SamplerStatus.OK, arcJig.RunSampler(prompts));
+        Assert.True(arcJig.RunUpdate());
+        Assert.True(arcPl.Vertices[1].Bulge * normalBulge < 0);
+        var session = new InteractiveCommandSession();
+        session.Start(InteractiveCommandKind.Polyline);
+        session.Points.Add(V(0, 0));
+        session.RefreshJig();
+        Assert.IsType<PolylineJig>(session.ActiveJig);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "A");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "W");
+
+        // Arc sub-options in PolylineCommandCLI (Angle, Direction, Radius, Second pt, Center)
+        Assert.Equal(1.0, PolylineCommandCLI.ComputeBulgeFromAngle(180.0), 4);
+        Assert.True(Math.Abs(PolylineCommandCLI.ComputeBulgeFromRadius(V(0, 0), V(100, 0), 50.0, false) - 1.0) < 0.01);
+        Assert.Equal(-1.0, PolylineCommandCLI.ComputeBulgeFromSecondPoint(V(0, 0), V(50, -50), V(100, 0)), 3);
+        Assert.Equal(1.0, PolylineCommandCLI.ComputeBulgeFromCenter(V(0, 0), V(50, 0), V(100, 0), false), 3);
+        Assert.True(PolylineCommandCLI.ComputeBulgeFromDirection(V(0, 0), V(0, 10), V(100, 0), false) < 0);
+    }
 }

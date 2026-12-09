@@ -13,6 +13,7 @@
 #include "commands/Scale/ScaleTransformBuilder.h"
 #include "commands/Array/ArrayGridBuilder.h"
 #include "commands/CommandLine/CommandLineEngine.h"
+#include "commands/Polyline/PolylineBuilder.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -436,6 +437,82 @@ CAD_API int32_t cad_cmd_cmdline_resolve_point(
         cursor_x, cursor_y, cursor_z,
         ortho_enabled != 0,
         out_x, out_y, out_z) ? 1 : 0;
+}
+
+CAD_API double cad_cmd_polyline_tangent_bulge(
+    int32_t has_prev_segment,
+    float prev_x, float prev_y,
+    float start_x, float start_y,
+    float end_x, float end_y,
+    int32_t reverse_direction)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeTangentBulge(
+        has_prev_segment != 0, prev_x, prev_y, start_x, start_y, end_x, end_y, reverse_direction != 0);
+}
+
+CAD_API double cad_cmd_polyline_angle_bulge(double included_angle_deg)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeBulgeFromAngle(included_angle_deg);
+}
+
+CAD_API double cad_cmd_polyline_direction_bulge(
+    float start_x, float start_y,
+    float dir_x, float dir_y,
+    float end_x, float end_y,
+    int32_t reverse_direction)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeBulgeFromDirection(
+        start_x, start_y, dir_x, dir_y, end_x, end_y, reverse_direction != 0);
+}
+
+CAD_API double cad_cmd_polyline_radius_bulge(
+    float start_x, float start_y,
+    float end_x, float end_y,
+    double radius,
+    int32_t reverse_direction)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeBulgeFromRadius(
+        start_x, start_y, end_x, end_y, radius, reverse_direction != 0);
+}
+
+CAD_API double cad_cmd_polyline_second_pt_bulge(
+    float start_x, float start_y,
+    float second_x, float second_y,
+    float end_x, float end_y)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeBulgeFromSecondPoint(
+        start_x, start_y, second_x, second_y, end_x, end_y);
+}
+
+CAD_API double cad_cmd_polyline_center_bulge(
+    float start_x, float start_y,
+    float center_x, float center_y,
+    float end_x, float end_y,
+    int32_t reverse_direction)
+{
+    return MyCAD::Commands::PolylineBuilder::ComputeBulgeFromCenter(
+        start_x, start_y, center_x, center_y, end_x, end_y, reverse_direction != 0);
+}
+
+CAD_API void cad_cmd_polyline_center_endpoint(
+    float start_x, float start_y,
+    float center_x, float center_y,
+    float cursor_x, float cursor_y, float z,
+    float* out_x, float* out_y, float* out_z)
+{
+    MyCAD::Commands::PolylineBuilder::ComputeCenterArcEndpoint(
+        start_x, start_y, center_x, center_y, cursor_x, cursor_y, z, out_x, out_y, out_z);
+}
+
+CAD_API void cad_cmd_polyline_length_continuation(
+    int32_t has_prev_segment,
+    float prev_x, float prev_y,
+    float last_x, float last_y, float last_z,
+    double length,
+    float* out_x, float* out_y, float* out_z)
+{
+    MyCAD::Commands::PolylineBuilder::ComputeLengthContinuation(
+        has_prev_segment != 0, prev_x, prev_y, last_x, last_y, last_z, length, out_x, out_y, out_z);
 }
 
 } // extern "C"

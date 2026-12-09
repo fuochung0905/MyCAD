@@ -1,5 +1,6 @@
 #pragma once
 #include "../../CadCoreCLI.h"
+#include "../../Entities/AcDbPolylineCLI.h"
 
 namespace MyCAD { namespace NativeCLI {
 
@@ -48,6 +49,10 @@ public:
         Vec3CLI prevPoint,
         Vec3CLI lastPoint,
         double length);
+
+    static AcDbPolylineCLI^ BuildRectangle(
+        Vec3CLI c1, Vec3CLI c2,
+        double filletRadius, double chamferD1, double chamferD2);
 };
 
 }} // namespace MyCAD::NativeCLI

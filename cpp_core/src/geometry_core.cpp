@@ -58,17 +58,14 @@ void GeometryCore::GenerateBox(float dx, float dy, float dz,
         vert_offset += 4;
     }
 
-    // 12 boundary edges
+    // 12 boundary edges indexing into faces[0] (+Z: 0..3) and faces[1] (-Z: 4..7)
+    // faces[0]: 0=(x0,y0,z1), 1=(x1,y0,z1), 2=(x1,y1,z1), 3=(x0,y1,z1)
+    // faces[1]: 4=(x1,y0,z0), 5=(x0,y0,z0), 6=(x0,y1,z0), 7=(x1,y1,z0)
     out_edges.reserve(12);
-    // 8 unique corners
-    Vec3 c[8] = {
-        Vec3(x0, y0, z0), Vec3(x1, y0, z0), Vec3(x1, y1, z0), Vec3(x0, y1, z0),
-        Vec3(x0, y0, z1), Vec3(x1, y0, z1), Vec3(x1, y1, z1), Vec3(x0, y1, z1)
-    };
     int edge_pairs[12][2] = {
-        {0,1}, {1,2}, {2,3}, {3,0}, // bottom
-        {4,5}, {5,6}, {6,7}, {7,4}, // top
-        {0,4}, {1,5}, {2,6}, {3,7}  // verticals
+        {0,1}, {1,2}, {2,3}, {3,0}, // top (+Z)
+        {4,5}, {5,6}, {6,7}, {7,4}, // bottom (-Z)
+        {0,5}, {1,4}, {2,7}, {3,6}  // verticals
     };
     for (int i = 0; i < 12; ++i) {
         out_edges.push_back({ edge_pairs[i][0], edge_pairs[i][1] });

@@ -5,6 +5,7 @@
     <Filter Include="Commands"><UniqueIdentifier>{AAF9692A-700C-4A52-AE38-0A52CEC9B3C1}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Arc"><UniqueIdentifier>{12E9A99B-8AE0-4109-BCFD-2F6623DD2A7C}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Array"><UniqueIdentifier>{0D773F6C-697D-46F3-897E-C3628C2510F4}</UniqueIdentifier></Filter>
+    <Filter Include="Commands\Box"><UniqueIdentifier>{B2C3D4E5-F6A7-4890-BCDE-1234567890BC}</UniqueIdentifier></Filter>
     <Filter Include="Commands\CommandLine"><UniqueIdentifier>{8A2B3C4D-5E6F-47A8-9B0C-1D2E3F4A5B6C}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Polyline"><UniqueIdentifier>{6F7E8D9C-1A2B-4C3D-8E9F-0A1B2C3D4E5F}</UniqueIdentifier></Filter>
     <Filter Include="Commands\Mirror"><UniqueIdentifier>{8E9A1E5D-28AF-48B6-B727-2D925FB7109F}</UniqueIdentifier></Filter>
@@ -162,6 +163,8 @@
     <ClInclude Include="Commands\Arc\ArcCommandCLI.h"><Filter>Commands\Arc</Filter></ClInclude>
     <ClCompile Include="Commands\Array\ArrayCommandCLI.cpp"><Filter>Commands\Array</Filter></ClCompile>
     <ClInclude Include="Commands\Array\ArrayCommandCLI.h"><Filter>Commands\Array</Filter></ClInclude>
+    <ClCompile Include="Commands\Box\BoxCommandCLI.cpp"><Filter>Commands\Box</Filter></ClCompile>
+    <ClInclude Include="Commands\Box\BoxCommandCLI.h"><Filter>Commands\Box</Filter></ClInclude>
     <ClCompile Include="Commands\CommandLine\CommandLineCLI.cpp"><Filter>Commands\CommandLine</Filter></ClCompile>
     <ClInclude Include="Commands\CommandLine\CommandLineCLI.h"><Filter>Commands\CommandLine</Filter></ClInclude>
     <ClCompile Include="Commands\Polyline\PolylineCommandCLI.cpp"><Filter>Commands\Polyline</Filter></ClCompile>

@@ -344,5 +344,99 @@ public class CadJigTests
             new Vec3CLI { X = 180, Y = 50, Z = 60 },
             new Vec3CLI { X = -1, Y = 0, Z = 0 });
         Assert.Equal(60f, hRay, 2);
+
+        // Verify AcDb3dSolidCLI.CreateBox edges are purely axis-aligned (no criss-cross diagonals)
+        var solidMesh = AcDb3dSolidCLI.CreateBox(80, 50, 40).ToMesh();
+        Assert.Equal(24, solidMesh.Edges.Length); // 12 edges * 2 indices
+        for (int i = 0; i < solidMesh.Edges.Length; i += 2)
+        {
+            int i0 = solidMesh.Edges[i] * 3;
+            int i1 = solidMesh.Edges[i + 1] * 3;
+            int diffAxes =
+                (Math.Abs(solidMesh.Vertices[i0] - solidMesh.Vertices[i1]) > 1e-3f ? 1 : 0) +
+                (Math.Abs(solidMesh.Vertices[i0 + 1] - solidMesh.Vertices[i1 + 1]) > 1e-3f ? 1 : 0) +
+                (Math.Abs(solidMesh.Vertices[i0 + 2] - solidMesh.Vertices[i1 + 2]) > 1e-3f ? 1 : 0);
+            Assert.Equal(1, diffAxes);
+        }
+    }
+
+    [Fact]
+    public void Draw2DAndModify2DOptions_WorkWithCPlusPlusAndJig()
+    {
+        // Rectangle Fillet & Chamfer via C++ PolylineCommandCLI.BuildRectangle
+        var filleted = PolylineCommandCLI.BuildRectangle(V(0, 0), V(100, 60), filletRadius: 10.0, chamferD1: 0, chamferD2: 0);
+        Assert.True(filleted.Closed);
+        Assert.Equal(8, filleted.Vertices.Count);
+        Assert.True(filleted.Vertices[1].Bulge > 0.4);
+
+        var chamfered = PolylineCommandCLI.BuildRectangle(V(0, 0), V(100, 60), filletRadius: 0, chamferD1: 5.0, chamferD2: 8.0);
+        Assert.Equal(8, chamfered.Vertices.Count);
+        Assert.Equal(0.0, chamfered.Vertices[1].Bulge, 4);
+
+        // Circle 2P and 3P Jig
+        var c2p = new CircleJig(V(0, 0), null, CircleInputMode.TwoPoint);
+        Assert.Equal(SamplerStatus.OK, c2p.RunSampler(new JigPrompts { CursorPoint = V(100, 0), HasCursorPoint = true }));
+        Assert.True(c2p.RunUpdate());
+        var c2pEnt = Assert.IsType<AcDbCircleCLI>(c2p.Entity);
+        Assert.Equal(50.0, c2pEnt.Radius, 2);
+        Assert.Equal(50f, c2pEnt.Center.X, 2);
+
+        var c3p = new CircleJig(V(0, 0), V(100, 0), CircleInputMode.ThreePoint);
+        Assert.Equal(SamplerStatus.OK, c3p.RunSampler(new JigPrompts { CursorPoint = V(50, 50), HasCursorPoint = true }));
+        Assert.True(c3p.RunUpdate());
+        var c3pEnt = Assert.IsType<AcDbCircleCLI>(c3p.Entity);
+        Assert.Equal(50.0, c3pEnt.Radius, 2);
+
+        // Keywords check for upgraded 2D commands
+        var session = new InteractiveCommandSession();
+        session.Start(InteractiveCommandKind.Circle);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "3P");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "2P");
+
+        session.Start(InteractiveCommandKind.Rectangle);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "F");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "C");
+
+        session.Start(InteractiveCommandKind.Rotate);
+        session.Points.Add(V(0, 0));
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "R");
+
+        session.Start(InteractiveCommandKind.Scale);
+        session.Points.Add(V(0, 0));
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "R");
+
+        session.Start(InteractiveCommandKind.Copy);
+        session.Points.Add(V(0, 0));
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "A");
+
+        session.Start(InteractiveCommandKind.Offset);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "T");
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "E");
+
+        session.Start(InteractiveCommandKind.Fillet);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Keyword == "M");
+
+        // MOVE/Modify Select Objects -> Base Point flow
+        session.Start(InteractiveCommandKind.Move, 0);
+        session.AwaitingObjectSelection = true;
+        session.SelectedObjectCount = 2;
+        session.RefreshJig();
+        Assert.Contains("Select objects (2 found", session.CurrentPrompt);
+        Assert.Contains(session.GetActiveKeywords(), k => k.Label == "Done");
+        session.AwaitingObjectSelection = false;
+        session.RefreshJig();
+        Assert.Contains("Specify base point", session.CurrentPrompt);
+
+        var selSvc = new EntitySelectionService();
+        Assert.False(selSvc.IsSelecting);
+        selSvc.Cancel();
+        Assert.False(selSvc.IsSelecting);
+
+        // ARRAY Select Objects flow
+        session.Start(InteractiveCommandKind.Array, 0);
+        session.AwaitingObjectSelection = true;
+        session.SelectedObjectCount = 1;
+        session.RefreshJig();
+        Assert.Contains("ARRAY Select objects (1 found", session.CurrentPrompt);
     }
 }

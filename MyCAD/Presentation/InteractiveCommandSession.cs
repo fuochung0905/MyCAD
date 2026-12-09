@@ -68,12 +68,52 @@ namespace MyCAD.CSharp.Presentation
         TwoPointSecond
     }
 
+    public enum CircleInputMode
+    {
+        CenterRadius,
+        TwoPoint,
+        ThreePoint
+    }
+
+    public enum RectSubMode
+    {
+        None,
+        AwaitingFillet,
+        AwaitingChamfer1,
+        AwaitingChamfer2,
+        AwaitingLength,
+        AwaitingWidth,
+        DimensionsCorner
+    }
+
+    public enum RefTransformSubMode
+    {
+        None,
+        AwaitingRef1,
+        AwaitingRef2,
+        AwaitingNewTarget
+    }
+
     public sealed class InteractiveCommandSession
     {
         public InteractiveCommandKind ActiveCommand { get; private set; } = InteractiveCommandKind.None;
         public bool IsActive => ActiveCommand != InteractiveCommandKind.None;
         public List<Vec3CLI> Points { get; } = new();
         public bool CircleDiameterMode { get; set; }
+        public CircleInputMode CircleMode { get; set; } = CircleInputMode.CenterRadius;
+        public RectSubMode RectSubMode { get; set; } = RectSubMode.None;
+        public double RectFilletRadius { get; set; }
+        public double RectChamferD1 { get; set; }
+        public double RectChamferD2 { get; set; }
+        public double RectLength { get; set; }
+        public double RectWidth { get; set; }
+        public bool EllipseCenterMode { get; set; }
+        public RefTransformSubMode RotateSubMode { get; set; } = RefTransformSubMode.None;
+        public double RotateRefAngle { get; set; }
+        public RefTransformSubMode ScaleSubMode { get; set; } = RefTransformSubMode.None;
+        public double ScaleRefLength { get; set; } = 1.0;
+        public bool CopyAwaitingArrayCount { get; set; }
+        public int CopyArrayCount { get; set; }
         public ArcInputMode ArcMode { get; set; } = ArcInputMode.ThreePoint;
         public bool BoxCenterMode { get; set; }
         public BoxSubMode BoxSubMode { get; set; } = BoxSubMode.None;
@@ -95,20 +135,28 @@ namespace MyCAD.CSharp.Presentation
         public bool MTextAwaitingText { get; set; }
         public double OffsetDistance { get; set; } = 10.0;
         public bool OffsetHasDistance { get; set; }
+        public bool OffsetThroughMode { get; set; }
+        public bool OffsetEraseSource { get; set; }
         public AcDbEntityCLI? OffsetSourceEntity { get; set; }
 
         public double FilletRadius { get; set; } = 5.0;
         public bool FilletAwaitingRadius { get; set; }
+        public bool FilletMultipleMode { get; set; }
 
         public double ChamferDist1 { get; set; } = 5.0;
         public double ChamferDist2 { get; set; } = 5.0;
         public bool ChamferAwaitingDistances { get; set; }
+        public bool AwaitingObjectSelection { get; set; }
+        public int SelectedObjectCount { get; set; }
         public IReadOnlyList<(CadMeshCLI Mesh, float Ox, float Oy, float Oz)>? TransformPreviewItems { get; set; }
+        public object? TransformSourceItemsTag { get; set; }
 
         public string CurrentPrompt { get; private set; } = string.Empty;
         public CadJig? ActiveJig { get; private set; }
 
-        public Vec3CLI? CurrentBasePoint => Points.Count > 0 ? Points[^1] : null;
+        public Vec3CLI? CurrentBasePoint => Points.Count > 0
+            ? (ActiveCommand == InteractiveCommandKind.Copy ? Points[0] : Points[^1])
+            : null;
 
         public void Start(InteractiveCommandKind kind, int selectedCount = 0)
         {
@@ -123,6 +171,17 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingHalfwidth = false;
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
+            CircleMode = CircleInputMode.CenterRadius;
+            RectSubMode = RectSubMode.None;
+            RectLength = 0;
+            RectWidth = 0;
+            EllipseCenterMode = false;
+            RotateSubMode = RefTransformSubMode.None;
+            RotateRefAngle = 0;
+            ScaleSubMode = RefTransformSubMode.None;
+            ScaleRefLength = 1.0;
+            CopyAwaitingArrayCount = false;
+            CopyArrayCount = 0;
             ArcMode = ArcInputMode.ThreePoint;
             BoxCenterMode = false;
             BoxSubMode = BoxSubMode.None;
@@ -132,20 +191,26 @@ namespace MyCAD.CSharp.Presentation
             PolygonHasOption = false;
             MTextAwaitingText = false;
             OffsetHasDistance = false;
+            OffsetThroughMode = false;
+            OffsetEraseSource = false;
             OffsetSourceEntity = null;
             FilletAwaitingRadius = false;
+            FilletMultipleMode = false;
             ChamferAwaitingDistances = false;
+            AwaitingObjectSelection = false;
+            SelectedObjectCount = 0;
             TransformPreviewItems = null;
+            TransformSourceItemsTag = null;
             ActiveJig = null;
             CurrentPrompt = kind switch
             {
                 InteractiveCommandKind.Line => "LINE Specify first point:",
                 InteractiveCommandKind.Polyline => "PLINE Specify start point:",
-                InteractiveCommandKind.Circle => "CIRCLE Specify center point for circle:",
-                InteractiveCommandKind.Rectangle => "RECTANG Specify first corner point:",
+                InteractiveCommandKind.Circle => "CIRCLE Specify center point for circle or [3P/2P]:",
+                InteractiveCommandKind.Rectangle => "RECTANG Specify first corner point or [Chamfer/Fillet]:",
                 InteractiveCommandKind.Arc => "ARC Specify start point of arc or [Center]:",
                 InteractiveCommandKind.Polygon => $"POLYGON Enter number of sides <{PolygonSides}>:",
-                InteractiveCommandKind.Ellipse => "ELLIPSE Specify axis endpoint of ellipse:",
+                InteractiveCommandKind.Ellipse => "ELLIPSE Specify axis endpoint of ellipse or [Center]:",
                 InteractiveCommandKind.MText => "MTEXT Specify first corner:",
                 InteractiveCommandKind.Move => $"MOVE ({selectedCount} found) Specify base point:",
                 InteractiveCommandKind.Copy => $"COPY ({selectedCount} found) Specify base point:",
@@ -180,6 +245,17 @@ namespace MyCAD.CSharp.Presentation
             PlineAwaitingHalfwidth = false;
             PlineAwaitingLength = false;
             CircleDiameterMode = false;
+            CircleMode = CircleInputMode.CenterRadius;
+            RectSubMode = RectSubMode.None;
+            RectLength = 0;
+            RectWidth = 0;
+            EllipseCenterMode = false;
+            RotateSubMode = RefTransformSubMode.None;
+            RotateRefAngle = 0;
+            ScaleSubMode = RefTransformSubMode.None;
+            ScaleRefLength = 1.0;
+            CopyAwaitingArrayCount = false;
+            CopyArrayCount = 0;
             ArcMode = ArcInputMode.ThreePoint;
             BoxCenterMode = false;
             BoxSubMode = BoxSubMode.None;
@@ -189,10 +265,16 @@ namespace MyCAD.CSharp.Presentation
             PolygonHasOption = false;
             MTextAwaitingText = false;
             OffsetHasDistance = false;
+            OffsetThroughMode = false;
+            OffsetEraseSource = false;
             OffsetSourceEntity = null;
             FilletAwaitingRadius = false;
+            FilletMultipleMode = false;
             ChamferAwaitingDistances = false;
+            AwaitingObjectSelection = false;
+            SelectedObjectCount = 0;
             TransformPreviewItems = null;
+            TransformSourceItemsTag = null;
             ActiveJig = null;
             CurrentPrompt = string.Empty;
         }
@@ -215,7 +297,7 @@ namespace MyCAD.CSharp.Presentation
                 return;
             }
 
-            if (Points.Count == 0)
+            if (AwaitingObjectSelection || Points.Count == 0)
             {
                 ActiveJig = null;
                 return;
@@ -228,8 +310,19 @@ namespace MyCAD.CSharp.Presentation
                     Points, PlineBulges, PlineArcMode, PlineArcSubMode, PlineArcParamScalar, PlineArcParamPoint,
                     freezePreview: PlineAwaitingWidth || PlineAwaitingHalfwidth || PlineAwaitingLength ||
                                    PlineArcSubMode is PlineArcSubMode.AwaitingAngle or PlineArcSubMode.AwaitingRadius),
-                InteractiveCommandKind.Circle => new CircleJig(Points[0]) { DiameterMode = CircleDiameterMode },
-                InteractiveCommandKind.Rectangle => new RectangleJig(Points[0]),
+                InteractiveCommandKind.Circle => CircleMode == CircleInputMode.ThreePoint && Points.Count == 1
+                    ? new LineJig(Points[0])
+                    : new CircleJig(Points[0], Points.Count >= 2 ? Points[1] : null, CircleMode) { DiameterMode = CircleDiameterMode },
+                InteractiveCommandKind.Rectangle => RectSubMode is RectSubMode.AwaitingLength or RectSubMode.AwaitingWidth
+                    ? new LineJig(Points[0])
+                    : new RectangleJig(Points[0])
+                    {
+                        FilletRadius = RectFilletRadius,
+                        ChamferD1 = RectChamferD1,
+                        ChamferD2 = RectChamferD2,
+                        FixedLength = RectSubMode == RectSubMode.DimensionsCorner ? RectLength : 0,
+                        FixedWidth = RectSubMode == RectSubMode.DimensionsCorner ? RectWidth : 0
+                    },
                 InteractiveCommandKind.Box => Points.Count == 1
                     ? (BoxSubMode is BoxSubMode.LengthValue or BoxSubMode.WidthValue
                         ? new LineJig(Points[0])
@@ -245,7 +338,7 @@ namespace MyCAD.CSharp.Presentation
                     : null,
                 InteractiveCommandKind.Ellipse => Points.Count == 1
                     ? new LineJig(Points[0])
-                    : new EllipseJig(Points[0], Points[1]),
+                    : new EllipseJig(Points[0], Points[1], EllipseCenterMode),
                 InteractiveCommandKind.DimLinear => Points.Count == 1
                     ? new LineJig(Points[0])
                     : new DimPreviewJig("Linear", Points[0], Points[1]),
@@ -379,6 +472,11 @@ namespace MyCAD.CSharp.Presentation
         public IReadOnlyList<(string Label, string Keyword)> GetActiveKeywords()
         {
             var list = new List<(string, string)>();
+            if (AwaitingObjectSelection)
+            {
+                list.Add(("Done", ""));
+                return list;
+            }
             switch (ActiveCommand)
             {
                 case InteractiveCommandKind.Line:
@@ -410,7 +508,32 @@ namespace MyCAD.CSharp.Presentation
                     }
                     break;
                 case InteractiveCommandKind.Circle:
-                    if (Points.Count == 1 && !CircleDiameterMode) list.Add(("Diameter", "D"));
+                    if (Points.Count == 0 && CircleMode == CircleInputMode.CenterRadius)
+                    {
+                        list.Add(("3P", "3P"));
+                        list.Add(("2P", "2P"));
+                    }
+                    else if (Points.Count == 1 && CircleMode == CircleInputMode.CenterRadius && !CircleDiameterMode)
+                    {
+                        list.Add(("Diameter", "D"));
+                    }
+                    break;
+                case InteractiveCommandKind.Rectangle:
+                    if (Points.Count == 0 && RectSubMode == RectSubMode.None)
+                    {
+                        list.Add(("Chamfer", "C"));
+                        list.Add(("Fillet", "F"));
+                    }
+                    else if (Points.Count == 1 && RectSubMode == RectSubMode.None)
+                    {
+                        list.Add(("Dimensions", "D"));
+                    }
+                    break;
+                case InteractiveCommandKind.Ellipse:
+                    if (Points.Count == 0 && !EllipseCenterMode)
+                    {
+                        list.Add(("Center", "C"));
+                    }
                     break;
                 case InteractiveCommandKind.Arc:
                     if (Points.Count == 0 && ArcMode == ArcInputMode.ThreePoint)
@@ -435,7 +558,18 @@ namespace MyCAD.CSharp.Presentation
                     }
                     break;
                 case InteractiveCommandKind.Copy:
-                    if (Points.Count >= 1) list.Add(("Exit", ""));
+                    if (Points.Count == 1 && !CopyAwaitingArrayCount && CopyArrayCount == 0)
+                        list.Add(("Array", "A"));
+                    else if (Points.Count >= 1)
+                        list.Add(("Exit", ""));
+                    break;
+                case InteractiveCommandKind.Rotate:
+                    if (Points.Count == 1 && RotateSubMode == RefTransformSubMode.None)
+                        list.Add(("Reference", "R"));
+                    break;
+                case InteractiveCommandKind.Scale:
+                    if (Points.Count == 1 && ScaleSubMode == RefTransformSubMode.None)
+                        list.Add(("Reference", "R"));
                     break;
                 case InteractiveCommandKind.Mirror:
                     if (MirrorAwaitingEraseConfirm)
@@ -444,8 +578,19 @@ namespace MyCAD.CSharp.Presentation
                         list.Add(("No", "N"));
                     }
                     break;
+                case InteractiveCommandKind.Offset:
+                    if (!OffsetHasDistance)
+                    {
+                        list.Add(("Through", "T"));
+                        list.Add(("Erase", "E"));
+                    }
+                    break;
                 case InteractiveCommandKind.Fillet:
-                    if (!FilletAwaitingRadius) list.Add(("Radius", "R"));
+                    if (!FilletAwaitingRadius)
+                    {
+                        list.Add(("Radius", "R"));
+                        if (!FilletMultipleMode) list.Add(("Multiple", "M"));
+                    }
                     break;
                 case InteractiveCommandKind.Chamfer:
                     if (!ChamferAwaitingDistances) list.Add(("Distance", "D"));
@@ -480,6 +625,9 @@ namespace MyCAD.CSharp.Presentation
 
         public string GetNextPrompt()
         {
+            if (AwaitingObjectSelection)
+                return $"{ActiveCommand.ToString().ToUpperInvariant()} Select objects ({SelectedObjectCount} found, Enter/Space to confirm):";
+
             return ActiveCommand switch
             {
                 InteractiveCommandKind.Line => Points.Count == 0
@@ -511,12 +659,33 @@ namespace MyCAD.CSharp.Presentation
                                             : "PLINE Specify endpoint of arc (hold Ctrl to switch direction) or [Angle/CEnter/Direction/Halfwidth/Line/Radius/Second pt/Undo/Width]:"
                                     }
                                     : (Points.Count >= 2 ? "PLINE Specify next point or [Arc/Close/Halfwidth/Length/Undo/Width]:" : "PLINE Specify next point or [Arc/Halfwidth/Length/Undo/Width]:"))))),
-                InteractiveCommandKind.Circle => Points.Count == 0
-                    ? "CIRCLE Specify center point for circle:"
-                    : (CircleDiameterMode ? "CIRCLE Specify diameter of circle:" : "CIRCLE Specify radius of circle or [Diameter]:"),
-                InteractiveCommandKind.Rectangle => Points.Count == 0
-                    ? "RECTANG Specify first corner point:"
-                    : "RECTANG Specify other corner point (or @X,Y):",
+                InteractiveCommandKind.Circle => CircleMode switch
+                {
+                    CircleInputMode.TwoPoint => Points.Count == 0
+                        ? "CIRCLE Specify first end point of circle's diameter:"
+                        : "CIRCLE Specify second end point of circle's diameter:",
+                    CircleInputMode.ThreePoint => Points.Count switch
+                    {
+                        0 => "CIRCLE Specify first point on circle:",
+                        1 => "CIRCLE Specify second point on circle:",
+                        _ => "CIRCLE Specify third point on circle:"
+                    },
+                    _ => Points.Count == 0
+                        ? "CIRCLE Specify center point for circle or [3P/2P]:"
+                        : (CircleDiameterMode ? "CIRCLE Specify diameter of circle:" : "CIRCLE Specify radius of circle or [Diameter]:")
+                },
+                InteractiveCommandKind.Rectangle => RectSubMode switch
+                {
+                    RectSubMode.AwaitingFillet => $"RECTANG Specify fillet radius for rectangles <{RectFilletRadius:F2}>:",
+                    RectSubMode.AwaitingChamfer1 => $"RECTANG Specify first chamfer distance for rectangles <{RectChamferD1:F2}>:",
+                    RectSubMode.AwaitingChamfer2 => $"RECTANG Specify second chamfer distance for rectangles <{RectChamferD2:F2}>:",
+                    RectSubMode.AwaitingLength => $"RECTANG Specify length for rectangles <{RectLength:F2}>:",
+                    RectSubMode.AwaitingWidth => $"RECTANG Specify width for rectangles <{RectWidth:F2}>:",
+                    RectSubMode.DimensionsCorner => "RECTANG Specify other corner point (click quadrant):",
+                    _ => Points.Count == 0
+                        ? "RECTANG Specify first corner point or [Chamfer/Fillet]:"
+                        : "RECTANG Specify other corner point or [Dimensions] (or @X,Y):"
+                },
                 InteractiveCommandKind.Box => Points.Count switch
                 {
                     0 => BoxCenterMode
@@ -568,8 +737,12 @@ namespace MyCAD.CSharp.Presentation
                             : "POLYGON Specify radius of circle:")),
                 InteractiveCommandKind.Ellipse => Points.Count switch
                 {
-                    0 => "ELLIPSE Specify axis endpoint of ellipse:",
-                    1 => "ELLIPSE Specify other endpoint of axis:",
+                    0 => EllipseCenterMode
+                        ? "ELLIPSE Specify center of ellipse:"
+                        : "ELLIPSE Specify axis endpoint of ellipse or [Center]:",
+                    1 => EllipseCenterMode
+                        ? "ELLIPSE Specify endpoint of axis:"
+                        : "ELLIPSE Specify other endpoint of axis:",
                     _ => "ELLIPSE Specify distance to other axis:"
                 },
                 InteractiveCommandKind.MText => MTextAwaitingText
@@ -580,16 +753,32 @@ namespace MyCAD.CSharp.Presentation
                     : "MOVE Specify second point:",
                 InteractiveCommandKind.Copy => Points.Count == 0
                     ? "COPY Specify base point:"
-                    : "COPY Specify second point or [Exit]:",
+                    : (CopyAwaitingArrayCount
+                        ? "COPY Enter number of items to array:"
+                        : (CopyArrayCount >= 2
+                            ? $"COPY ({CopyArrayCount} items) Specify second point for array spacing:"
+                            : "COPY Specify second point or [Array] (Enter to finish):")),
                 InteractiveCommandKind.Rotate => Points.Count == 0
                     ? "ROTATE Specify base point:"
-                    : "ROTATE Specify rotation angle (deg) or pick point:",
+                    : RotateSubMode switch
+                    {
+                        RefTransformSubMode.AwaitingRef1 => "ROTATE Specify reference angle (or pick 1st reference point):",
+                        RefTransformSubMode.AwaitingRef2 => "ROTATE Specify 2nd reference point:",
+                        RefTransformSubMode.AwaitingNewTarget => "ROTATE Specify the new angle (or pick point):",
+                        _ => "ROTATE Specify rotation angle or [Reference]:"
+                    },
                 InteractiveCommandKind.Mirror => MirrorAwaitingEraseConfirm
                     ? "MIRROR Erase source objects? [Yes/No] <N>:"
                     : (Points.Count == 0 ? "MIRROR Specify first point of mirror line:" : "MIRROR Specify second point of mirror line:"),
                 InteractiveCommandKind.Scale => Points.Count == 0
                     ? "SCALE Specify base point:"
-                    : "SCALE Specify scale factor (e.g. 2 or 0.5):",
+                    : ScaleSubMode switch
+                    {
+                        RefTransformSubMode.AwaitingRef1 => "SCALE Specify reference length (or pick 1st reference point):",
+                        RefTransformSubMode.AwaitingRef2 => "SCALE Specify 2nd reference point:",
+                        RefTransformSubMode.AwaitingNewTarget => "SCALE Specify new length (or pick point):",
+                        _ => "SCALE Specify scale factor or [Reference]:"
+                    },
                 InteractiveCommandKind.Array => "ARRAYRECT Enter rows,columns (e.g. 2,3):",
                 InteractiveCommandKind.Offset => !OffsetHasDistance
                     ? $"OFFSET Specify offset distance <{OffsetDistance:F1}>:"

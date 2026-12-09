@@ -107,4 +107,28 @@ Vec3CLI PolylineCommandCLI::ComputeLengthContinuation(
     return v;
 }
 
+AcDbPolylineCLI^ PolylineCommandCLI::BuildRectangle(
+    Vec3CLI c1, Vec3CLI c2,
+    double filletRadius, double chamferD1, double chamferD2)
+{
+    float xs[8]{};
+    float ys[8]{};
+    double bs[8]{};
+    int count = cad_cmd_rect_build_vertices(
+        c1.X, c1.Y, c2.X, c2.Y,
+        filletRadius, chamferD1, chamferD2,
+        xs, ys, bs, 8);
+    auto poly = gcnew AcDbPolylineCLI(true);
+    poly->Elevation = c1.Z;
+    for (int i = 0; i < count; ++i)
+    {
+        PolylineVertexCLI v;
+        v.X = xs[i];
+        v.Y = ys[i];
+        v.Bulge = bs[i];
+        poly->Vertices->Add(v);
+    }
+    return poly;
+}
+
 }} // namespace MyCAD::NativeCLI

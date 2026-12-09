@@ -319,4 +319,10 @@ CAD_API float cad_cmd_box_height_from_ray(
     const Vec3* ray_origin, const Vec3* ray_dir
 );
 
+CAD_API int32_t cad_cmd_rect_build_vertices(
+    float x0, float y0, float x1, float y1,
+    double fillet_radius, double chamfer_d1, double chamfer_d2,
+    float* out_x, float* out_y, double* out_bulge, int32_t max_count
+);
+
 } // extern "C"

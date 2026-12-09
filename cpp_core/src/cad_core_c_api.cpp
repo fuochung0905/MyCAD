@@ -621,4 +621,13 @@ CAD_API float cad_cmd_box_height_from_ray(
         *anchor_xy, base_z, *ray_origin, *ray_dir);
 }
 
+CAD_API int32_t cad_cmd_rect_build_vertices(
+    float x0, float y0, float x1, float y1,
+    double fillet_radius, double chamfer_d1, double chamfer_d2,
+    float* out_x, float* out_y, double* out_bulge, int32_t max_count)
+{
+    return MyCAD::Commands::PolylineBuilder::BuildRectangleVertices(
+        x0, y0, x1, y1, fillet_radius, chamfer_d1, chamfer_d2, out_x, out_y, out_bulge, max_count);
+}
+
 } // extern "C"

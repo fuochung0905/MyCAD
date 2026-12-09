@@ -48,6 +48,11 @@ public:
         float last_x, float last_y, float last_z,
         double length,
         float* out_x, float* out_y, float* out_z);
+
+    static int BuildRectangleVertices(
+        float x0, float y0, float x1, float y1,
+        double fillet_radius, double chamfer_d1, double chamfer_d2,
+        float* out_x, float* out_y, double* out_bulge, int max_count);
 };
 
 }} // namespace MyCAD::Commands

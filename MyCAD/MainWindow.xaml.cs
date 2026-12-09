@@ -66,7 +66,11 @@ namespace MyCAD.CSharp
         private readonly ViewManager _viewManager = new();
         private readonly ViewportManager _viewportManager = new();
         private readonly InteractiveCommandSession _interactive = new();
+        private readonly EntitySelectionService _entitySelection = new();
         private readonly JigOverlayController _jigOverlay = new();
+        private bool _wasEnterKeyDown;
+        private bool _wasSpaceKeyDown;
+        private bool _wasEscKeyDown;
         private readonly JigPrompts _jigPrompts = new();
         private readonly List<string> _commandHistory = new();
         private int _commandHistoryIndex = -1;
@@ -205,6 +209,58 @@ namespace MyCAD.CSharp
                 // 60+ FPS Interactive Jig Sampling + Click Detection
                 if (_interactive.IsActive && IsAppForeground())
                 {
+                    if (_entitySelection.IsSelecting)
+                    {
+                        int prevSelCount = _entitySelection.SelectedCount;
+                        int curSelCount = _entitySelection.PollSelection(vp);
+                        if (curSelCount != prevSelCount)
+                        {
+                            _interactive.SelectedObjectCount = curSelCount;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> Select objects: {curSelCount} found.");
+                            Dispatcher.BeginInvoke(() =>
+                            {
+                                if (_interactive.IsActive) CommandInput.Focus();
+                            }, DispatcherPriority.Input);
+                        }
+                    }
+
+                    short enterState = GetAsyncKeyState(0x0D);
+                    short spaceState = GetAsyncKeyState(0x20);
+                    short escState = GetAsyncKeyState(0x1B);
+                    bool enterDown = (enterState & 0x8000) != 0;
+                    bool spaceDown = (spaceState & 0x8000) != 0;
+                    bool escDown = (escState & 0x8000) != 0;
+                    bool enterEdge = (enterDown && !_wasEnterKeyDown) || ((enterState & 0x0001) != 0 && !_wasEnterKeyDown);
+                    bool spaceEdge = (spaceDown && !_wasSpaceKeyDown) || ((spaceState & 0x0001) != 0 && !_wasSpaceKeyDown);
+                    bool escEdge = (escDown && !_wasEscKeyDown) || ((escState & 0x0001) != 0 && !_wasEscKeyDown);
+
+                    if (!CommandInput.IsKeyboardFocused)
+                    {
+                        if (enterEdge || (spaceEdge && string.IsNullOrWhiteSpace(CommandInput.Text)))
+                        {
+                            _wasEnterKeyDown = enterDown;
+                            _wasSpaceKeyDown = spaceDown;
+                            if (_entitySelection.IsSelecting)
+                                ConfirmEntitySelection();
+                            else
+                                HandleInteractiveInput(CommandInput.Text.Trim());
+                            CommandInput.Clear();
+                            return;
+                        }
+                        if (escEdge)
+                        {
+                            _wasEscKeyDown = escDown;
+                            CancelInteractiveCommand();
+                            Log("> *Cancel*");
+                            return;
+                        }
+                    }
+                    _wasEnterKeyDown = enterDown;
+                    _wasSpaceKeyDown = spaceDown;
+                    _wasEscKeyDown = escDown;
+
                     vp.GetCursorInfo(out int sx, out int sy, out float wx, out float wy, out float wz,
                                      out int snapType, out float snx, out float sny, out float snz);
                     var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(GsViewportContainer);
@@ -249,7 +305,7 @@ namespace MyCAD.CSharp
                             UpdateJigPreview(effectivePt);
                         }
 
-                        if (vp.PopPendingPick(out var rawPicked))
+                        if (!_interactive.AwaitingObjectSelection && vp.PopPendingPick(out var rawPicked))
                         {
                             var pickedPt = isBoxHeightStage
                                 ? cursorPt
@@ -372,7 +428,6 @@ namespace MyCAD.CSharp
             {
                 Log($"> MyCAD Studio initialized. Core Engine: {CadCoreCLI.GetVersion()}");
                 Log("> Click objects in 3D to select, Shift+Drag for Selection Box, or use Ribbon/Command Prompt.");
-                AddSampleBox();
                 UpdateHudPopups();
                 _hudSyncTimer.Start();
             };
@@ -1344,6 +1399,7 @@ namespace MyCAD.CSharp
         private void CancelInteractiveCommand()
         {
             JigTrace($"Cancel cmd={_interactive.ActiveCommand} pts={_interactive.Points.Count}");
+            _entitySelection.Cancel();
             _interactive.Cancel();
             _dynLockedLength = null;
             _dynAngleMode = false;
@@ -1566,6 +1622,10 @@ namespace MyCAD.CSharp
                     CancelInteractiveCommand();
                     Log("> LINE finished.");
                 }
+                else if (_interactive.AwaitingObjectSelection)
+                {
+                    ConfirmEntitySelection();
+                }
                 else if (_interactive.ActiveCommand == InteractiveCommandKind.Polyline && _interactive.Points.Count >= 2)
                 {
                     FinishInteractivePolyline(closed: false);
@@ -1692,9 +1752,24 @@ namespace MyCAD.CSharp
                 return;
             }
 
-            // OFFSET distance
+            // OFFSET distance / [Through/Erase]
             if (_interactive.ActiveCommand == InteractiveCommandKind.Offset && !_interactive.OffsetHasDistance)
             {
+                if (input.Equals("T", StringComparison.OrdinalIgnoreCase) || input.Equals("THROUGH", StringComparison.OrdinalIgnoreCase))
+                {
+                    _interactive.OffsetThroughMode = true;
+                    _interactive.OffsetHasDistance = true;
+                    _interactive.RefreshJig();
+                    SyncCommandLineUi();
+                    Log($"> OFFSET Through mode. {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (input.Equals("E", StringComparison.OrdinalIgnoreCase) || input.Equals("ERASE", StringComparison.OrdinalIgnoreCase))
+                {
+                    _interactive.OffsetEraseSource = !_interactive.OffsetEraseSource;
+                    Log($"> OFFSET Erase source = {(_interactive.OffsetEraseSource ? "Yes" : "No")}. {_interactive.CurrentPrompt}");
+                    return;
+                }
                 if (InteractiveCommandSession.TryParseScalar(input, out double dist) && dist > 0)
                 {
                     _interactive.OffsetDistance = dist;
@@ -1707,9 +1782,16 @@ namespace MyCAD.CSharp
                 return;
             }
 
-            // FILLET [Radius]
+            // FILLET [Radius/Multiple]
             if (_interactive.ActiveCommand == InteractiveCommandKind.Fillet)
             {
+                if (input.Equals("M", StringComparison.OrdinalIgnoreCase) || input.Equals("MULTIPLE", StringComparison.OrdinalIgnoreCase))
+                {
+                    _interactive.FilletMultipleMode = true;
+                    SyncCommandLineUi();
+                    Log($"> FILLET Multiple mode enabled. {_interactive.CurrentPrompt}");
+                    return;
+                }
                 if (input.Equals("R", StringComparison.OrdinalIgnoreCase) || input.Equals("RADIUS", StringComparison.OrdinalIgnoreCase))
                 {
                     _interactive.FilletAwaitingRadius = true;
@@ -2139,42 +2221,265 @@ namespace MyCAD.CSharp
                 }
             }
 
-            // CIRCLE [Diameter] option
-            if (_interactive.ActiveCommand == InteractiveCommandKind.Circle && _interactive.Points.Count == 1)
+            // CIRCLE [3P/2P/Diameter] options
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Circle)
             {
-                if (input.Equals("D", StringComparison.OrdinalIgnoreCase) || input.Equals("DIAMETER", StringComparison.OrdinalIgnoreCase))
+                if (_interactive.Points.Count == 0 && _interactive.CircleMode == CircleInputMode.CenterRadius)
                 {
-                    _interactive.CircleDiameterMode = true;
-                    _interactive.RefreshJig();
+                    if (input.Equals("3P", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.CircleMode = CircleInputMode.ThreePoint;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("2P", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.CircleMode = CircleInputMode.TwoPoint;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                if (_interactive.Points.Count == 1 && _interactive.CircleMode == CircleInputMode.CenterRadius)
+                {
+                    if (input.Equals("D", StringComparison.OrdinalIgnoreCase) || input.Equals("DIAMETER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.CircleDiameterMode = true;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (InteractiveCommandSession.TryParseScalar(input, out double val) && val > 0)
+                    {
+                        double radius = _interactive.CircleDiameterMode ? val * 0.5 : val;
+                        var center = _interactive.Points[0];
+                        AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(center, radius), 0, 0, 0);
+                        CancelInteractiveCommand();
+                        Log($"> CIRCLE created (R={radius:F2}).");
+                        return;
+                    }
+                }
+            }
+
+            // RECTANGLE [Chamfer/Fillet/Dimensions] options
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Rectangle)
+            {
+                if (_interactive.Points.Count == 0)
+                {
+                    if (_interactive.RectSubMode == RectSubMode.AwaitingFillet)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double r) && r >= 0)
+                        {
+                            _interactive.RectFilletRadius = r;
+                            _interactive.RectChamferD1 = 0;
+                            _interactive.RectChamferD2 = 0;
+                            _interactive.RectSubMode = RectSubMode.None;
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid fillet radius '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.RectSubMode == RectSubMode.AwaitingChamfer1)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double d1) && d1 >= 0)
+                        {
+                            _interactive.RectChamferD1 = d1;
+                            _interactive.RectSubMode = RectSubMode.AwaitingChamfer2;
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid chamfer distance '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.RectSubMode == RectSubMode.AwaitingChamfer2)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double d2) && d2 >= 0)
+                        {
+                            _interactive.RectChamferD2 = d2;
+                            _interactive.RectFilletRadius = 0;
+                            _interactive.RectSubMode = RectSubMode.None;
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid chamfer distance '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("F", StringComparison.OrdinalIgnoreCase) || input.Equals("FILLET", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.RectSubMode = RectSubMode.AwaitingFillet;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CHAMFER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.RectSubMode = RectSubMode.AwaitingChamfer1;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                else if (_interactive.Points.Count == 1)
+                {
+                    if (_interactive.RectSubMode == RectSubMode.AwaitingLength)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double len) && len > 1e-4)
+                        {
+                            _interactive.RectLength = len;
+                            _interactive.RectSubMode = RectSubMode.AwaitingWidth;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid length '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (_interactive.RectSubMode == RectSubMode.AwaitingWidth)
+                    {
+                        if (InteractiveCommandSession.TryParseScalar(input, out double wid) && wid > 1e-4)
+                        {
+                            _interactive.RectWidth = wid;
+                            _interactive.RectSubMode = RectSubMode.DimensionsCorner;
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                            Log($"> {_interactive.CurrentPrompt}");
+                            return;
+                        }
+                        Log($"> Invalid width '{input}'. {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (input.Equals("D", StringComparison.OrdinalIgnoreCase) || input.Equals("DIMENSIONS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.RectSubMode = RectSubMode.AwaitingLength;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+            }
+
+            // ELLIPSE [Center] option
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Ellipse && _interactive.Points.Count == 0 && !_interactive.EllipseCenterMode &&
+                (input.Equals("C", StringComparison.OrdinalIgnoreCase) || input.Equals("CENTER", StringComparison.OrdinalIgnoreCase)))
+            {
+                _interactive.EllipseCenterMode = true;
+                SyncCommandLineUi();
+                Log($"> {_interactive.CurrentPrompt}");
+                return;
+            }
+
+            // COPY [Array] option
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Copy && _interactive.Points.Count == 1)
+            {
+                if (_interactive.CopyAwaitingArrayCount)
+                {
+                    if (int.TryParse(input, out int count) && count >= 2)
+                    {
+                        _interactive.CopyArrayCount = Math.Min(count, 100);
+                        _interactive.CopyAwaitingArrayCount = false;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    Log($"> Invalid array count '{input}'. {_interactive.CurrentPrompt}");
+                    return;
+                }
+                if (input.Equals("A", StringComparison.OrdinalIgnoreCase) || input.Equals("ARRAY", StringComparison.OrdinalIgnoreCase))
+                {
+                    _interactive.CopyAwaitingArrayCount = true;
                     SyncCommandLineUi();
                     Log($"> {_interactive.CurrentPrompt}");
                     return;
                 }
-                if (InteractiveCommandSession.TryParseScalar(input, out double val) && val > 0)
+            }
+
+            // ROTATE numeric angle or [Reference]
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Rotate && _interactive.Points.Count >= 1)
+            {
+                if (_interactive.RotateSubMode == RefTransformSubMode.AwaitingRef1)
                 {
-                    double radius = _interactive.CircleDiameterMode ? val * 0.5 : val;
-                    var center = _interactive.Points[0];
-                    AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(center, radius), 0, 0, 0);
-                    CancelInteractiveCommand();
-                    Log($"> CIRCLE created (R={radius:F2}).");
-                    return;
+                    if (InteractiveCommandSession.TryParseScalar(input, out double refDeg))
+                    {
+                        _interactive.RotateRefAngle = refDeg;
+                        _interactive.RotateSubMode = RefTransformSubMode.AwaitingNewTarget;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                else if (_interactive.RotateSubMode == RefTransformSubMode.AwaitingNewTarget)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double newDeg))
+                    {
+                        ExecuteRotateTransform(_interactive.Points[0], newDeg - _interactive.RotateRefAngle);
+                        return;
+                    }
+                }
+                else if (_interactive.Points.Count == 1)
+                {
+                    if (input.Equals("R", StringComparison.OrdinalIgnoreCase) || input.Equals("REFERENCE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.RotateSubMode = RefTransformSubMode.AwaitingRef1;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (InteractiveCommandSession.TryParseScalar(input, out double angleDeg))
+                    {
+                        ExecuteRotateTransform(_interactive.Points[0], angleDeg);
+                        return;
+                    }
                 }
             }
 
-            // ROTATE numeric angle input (degrees)
-            if (_interactive.ActiveCommand == InteractiveCommandKind.Rotate && _interactive.Points.Count == 1 &&
-                InteractiveCommandSession.TryParseScalar(input, out double angleDeg))
+            // SCALE numeric factor or [Reference]
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Scale && _interactive.Points.Count >= 1)
             {
-                ExecuteRotateTransform(_interactive.Points[0], angleDeg);
-                return;
-            }
-
-            // SCALE numeric factor input
-            if (_interactive.ActiveCommand == InteractiveCommandKind.Scale && _interactive.Points.Count == 1 &&
-                InteractiveCommandSession.TryParseScalar(input, out double scaleFactor) && scaleFactor > 0)
-            {
-                ExecuteScaleTransform(_interactive.Points[0], (float)scaleFactor);
-                return;
+                if (_interactive.ScaleSubMode == RefTransformSubMode.AwaitingRef1)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double refLen) && refLen > 1e-4)
+                    {
+                        _interactive.ScaleRefLength = refLen;
+                        _interactive.ScaleSubMode = RefTransformSubMode.AwaitingNewTarget;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                }
+                else if (_interactive.ScaleSubMode == RefTransformSubMode.AwaitingNewTarget)
+                {
+                    if (InteractiveCommandSession.TryParseScalar(input, out double newLen) && newLen > 1e-4)
+                    {
+                        ExecuteScaleTransform(_interactive.Points[0], (float)(newLen / _interactive.ScaleRefLength));
+                        return;
+                    }
+                }
+                else if (_interactive.Points.Count == 1)
+                {
+                    if (input.Equals("R", StringComparison.OrdinalIgnoreCase) || input.Equals("REFERENCE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _interactive.ScaleSubMode = RefTransformSubMode.AwaitingRef1;
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                        return;
+                    }
+                    if (InteractiveCommandSession.TryParseScalar(input, out double scaleFactor) && scaleFactor > 0)
+                    {
+                        ExecuteScaleTransform(_interactive.Points[0], (float)scaleFactor);
+                        return;
+                    }
+                }
             }
 
             // MIRROR erase source prompt [Yes/No]
@@ -2307,7 +2612,8 @@ namespace MyCAD.CSharp
                     break;
 
                 case InteractiveCommandKind.Circle:
-                    if (_interactive.Points.Count == 1)
+                    if (_interactive.Points.Count == 1 ||
+                        (_interactive.CircleMode == CircleInputMode.ThreePoint && _interactive.Points.Count == 2))
                     {
                         _interactive.RefreshJig();
                         SyncCommandLineUi();
@@ -2315,11 +2621,35 @@ namespace MyCAD.CSharp
                     }
                     else
                     {
-                        double r = InteractiveCommandSession.Distance(_interactive.Points[0], pt);
-                        if (r > 1e-4)
+                        if (_interactive.CircleMode == CircleInputMode.TwoPoint)
                         {
-                            AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(_interactive.Points[0], r), 0, 0, 0);
-                            Log($"> CIRCLE created (R={r:F2}).");
+                            var p0 = _interactive.Points[0];
+                            double r2p = InteractiveCommandSession.Distance(p0, pt) * 0.5;
+                            if (r2p > 1e-4)
+                            {
+                                var mid = new Vec3CLI { X = (p0.X + pt.X) * 0.5f, Y = (p0.Y + pt.Y) * 0.5f, Z = p0.Z };
+                                AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(mid, r2p), 0, 0, 0);
+                                Log($"> CIRCLE (2P) created (R={r2p:F2}).");
+                            }
+                        }
+                        else if (_interactive.CircleMode == CircleInputMode.ThreePoint)
+                        {
+                            var res = ArcCommandCLI.BuildFromThreePoints(_interactive.Points[0], _interactive.Points[1], pt);
+                            if (res.IsValid && res.Radius > 1e-4)
+                            {
+                                AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(res.Center, res.Radius), 0, 0, 0);
+                                Log($"> CIRCLE (3P) created (R={res.Radius:F2}).");
+                            }
+                        }
+                        else
+                        {
+                            double rawD = InteractiveCommandSession.Distance(_interactive.Points[0], pt);
+                            double r = _interactive.CircleDiameterMode ? rawD * 0.5 : rawD;
+                            if (r > 1e-4)
+                            {
+                                AddAcDbEntity("Circle", "Circle", new AcDbCircleCLI(_interactive.Points[0], r), 0, 0, 0);
+                                Log($"> CIRCLE created (R={r:F2}).");
+                            }
                         }
                         CancelInteractiveCommand();
                     }
@@ -2335,14 +2665,27 @@ namespace MyCAD.CSharp
                     else
                     {
                         var p0 = _interactive.Points[0];
-                        var rect = new AcDbPolylineCLI(closed: true);
-                        rect.Vertices.Add(new PolylineVertexCLI { X = p0.X, Y = p0.Y });
-                        rect.Vertices.Add(new PolylineVertexCLI { X = pt.X, Y = p0.Y });
-                        rect.Vertices.Add(new PolylineVertexCLI { X = pt.X, Y = pt.Y });
-                        rect.Vertices.Add(new PolylineVertexCLI { X = p0.X, Y = pt.Y });
-                        AddAcDbEntity("Rectangle", "Polyline", rect, 0, 0, p0.Z);
+                        var corner2 = pt;
+                        if (_interactive.RectSubMode == RectSubMode.DimensionsCorner &&
+                            _interactive.RectLength > 1e-4 && _interactive.RectWidth > 1e-4)
+                        {
+                            float sx = pt.X >= p0.X ? 1f : -1f;
+                            float sy = pt.Y >= p0.Y ? 1f : -1f;
+                            corner2 = new Vec3CLI
+                            {
+                                X = p0.X + sx * (float)_interactive.RectLength,
+                                Y = p0.Y + sy * (float)_interactive.RectWidth,
+                                Z = p0.Z
+                            };
+                        }
+                        var rect = PolylineCommandCLI.BuildRectangle(
+                            p0, corner2, _interactive.RectFilletRadius, _interactive.RectChamferD1, _interactive.RectChamferD2);
+                        if (rect.Vertices.Count >= 4)
+                        {
+                            AddAcDbEntity("Rectangle", "Polyline", rect, 0, 0, p0.Z);
+                            Log("> RECTANGLE created.");
+                        }
                         CancelInteractiveCommand();
-                        Log("> RECTANGLE created.");
                     }
                     break;
 
@@ -2471,8 +2814,10 @@ namespace MyCAD.CSharp
                     {
                         var p1 = _interactive.Points[0];
                         var p2 = _interactive.Points[1];
-                        var center = new Vec3CLI { X = (p1.X + p2.X) * 0.5f, Y = (p1.Y + p2.Y) * 0.5f, Z = (p1.Z + p2.Z) * 0.5f };
-                        double majorR = Math.Max(0.1, InteractiveCommandSession.Distance(p1, p2) * 0.5);
+                        var center = _interactive.EllipseCenterMode
+                            ? p1
+                            : new Vec3CLI { X = (p1.X + p2.X) * 0.5f, Y = (p1.Y + p2.Y) * 0.5f, Z = (p1.Z + p2.Z) * 0.5f };
+                        double majorR = Math.Max(0.1, InteractiveCommandSession.Distance(p1, p2) * (_interactive.EllipseCenterMode ? 1.0 : 0.5));
                         double minorR = Math.Max(0.1, InteractiveCommandSession.Distance(center, pt));
                         AddAcDbEntity("Ellipse", "Ellipse", new AcDbEllipseCLI(center, majorR, minorR), 0, 0, 0);
                         CancelInteractiveCommand();
@@ -2499,11 +2844,32 @@ namespace MyCAD.CSharp
                 case InteractiveCommandKind.Offset:
                     if (_interactive.OffsetHasDistance && _interactive.OffsetSourceEntity != null)
                     {
-                        var offsetEnt = Modify2DService.BuildOffsetPreview(_interactive.OffsetSourceEntity, _interactive.OffsetDistance, pt);
+                        double effDist = _interactive.OffsetDistance;
+                        if (_interactive.OffsetThroughMode)
+                        {
+                            if (_interactive.OffsetSourceEntity is AcDbLineCLI ol)
+                            {
+                                double ldx = ol.EndPoint.X - ol.StartPoint.X;
+                                double ldy = ol.EndPoint.Y - ol.StartPoint.Y;
+                                double len = Math.Sqrt(ldx * ldx + ldy * ldy);
+                                if (len > 1e-4)
+                                    effDist = Math.Abs((pt.X - ol.StartPoint.X) * ldy - (pt.Y - ol.StartPoint.Y) * ldx) / len;
+                            }
+                            else if (_interactive.OffsetSourceEntity is AcDbCircleCLI oc)
+                            {
+                                effDist = Math.Abs(InteractiveCommandSession.Distance(oc.Center, pt) - oc.Radius);
+                            }
+                        }
+                        var offsetEnt = Modify2DService.BuildOffsetPreview(_interactive.OffsetSourceEntity, effDist, pt);
                         if (offsetEnt != null)
                         {
                             AddAcDbEntity("Offset", offsetEnt.Kind.ToString(), offsetEnt, 0, 0, 0);
-                            Log($"> OFFSET created (D={_interactive.OffsetDistance:F2}).");
+                            if (_interactive.OffsetEraseSource)
+                            {
+                                int srcIdx = _entities.FindIndex(e => ReferenceEquals(e.AcDbEntity, _interactive.OffsetSourceEntity));
+                                if (srcIdx >= 0) { _entities.RemoveAt(srcIdx); Rebuild3DScene(); }
+                            }
+                            Log($"> OFFSET created (D={effDist:F2}).");
                         }
                         CancelInteractiveCommand();
                     }
@@ -2522,7 +2888,8 @@ namespace MyCAD.CSharp
                         Log($"> FILLET applied (R={_interactive.FilletRadius:F2}).");
                     }
                     else Log("> FILLET: Need 2 intersecting/non-parallel lines.");
-                    CancelInteractiveCommand();
+                    if (!_interactive.FilletMultipleMode)
+                        CancelInteractiveCommand();
                     break;
                 }
 
@@ -2544,11 +2911,23 @@ namespace MyCAD.CSharp
 
                 case InteractiveCommandKind.Trim:
                 {
+                    bool shiftHeld = (GetAsyncKeyState(0x10) & 0x8000) != 0;
                     var item = FindNearestLine(pt);
                     if (item?.AcDbEntity is AcDbLineCLI target)
                     {
-                        var cutters = _entities.Where(e => e.AcDbEntity is AcDbLineCLI).Select(e => (AcDbLineCLI)e.AcDbEntity!);
-                        if (Modify2DService.TryTrimLineAtPoint(target, pt, cutters, out var trimmed))
+                        var edges = _entities.Where(e => e.AcDbEntity is AcDbLineCLI).Select(e => (AcDbLineCLI)e.AcDbEntity!);
+                        if (shiftHeld)
+                        {
+                            if (Modify2DService.TryExtendLineToBoundary(target, pt, edges, out var extended))
+                            {
+                                var updated = ReplaceLineEntity(item, extended);
+                                Rebuild3DScene();
+                                RefreshViews(updated);
+                                Log("> TRIM (Shift -> EXTEND): Line extended.");
+                            }
+                            else Log("> EXTEND: No boundary edge in extension path.");
+                        }
+                        else if (Modify2DService.TryTrimLineAtPoint(target, pt, edges, out var trimmed))
                         {
                             var updated = ReplaceLineEntity(item, trimmed);
                             Rebuild3DScene();
@@ -2562,11 +2941,23 @@ namespace MyCAD.CSharp
 
                 case InteractiveCommandKind.Extend:
                 {
+                    bool shiftHeld = (GetAsyncKeyState(0x10) & 0x8000) != 0;
                     var item = FindNearestLine(pt);
                     if (item?.AcDbEntity is AcDbLineCLI target)
                     {
-                        var bounds = _entities.Where(e => e.AcDbEntity is AcDbLineCLI).Select(e => (AcDbLineCLI)e.AcDbEntity!);
-                        if (Modify2DService.TryExtendLineToBoundary(target, pt, bounds, out var extended))
+                        var edges = _entities.Where(e => e.AcDbEntity is AcDbLineCLI).Select(e => (AcDbLineCLI)e.AcDbEntity!);
+                        if (shiftHeld)
+                        {
+                            if (Modify2DService.TryTrimLineAtPoint(target, pt, edges, out var trimmed))
+                            {
+                                var updated = ReplaceLineEntity(item, trimmed);
+                                Rebuild3DScene();
+                                RefreshViews(updated);
+                                Log("> EXTEND (Shift -> TRIM): Segment trimmed.");
+                            }
+                            else Log("> TRIM: No intersecting cutting edge found for this segment.");
+                        }
+                        else if (Modify2DService.TryExtendLineToBoundary(target, pt, edges, out var extended))
                         {
                             var updated = ReplaceLineEntity(item, extended);
                             Rebuild3DScene();
@@ -2654,7 +3045,7 @@ namespace MyCAD.CSharp
                     }
                     else
                     {
-                        var items = GetSelectedItems();
+                        var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
                         var basePt = _interactive.Points[0];
                         float dx = pt.X - basePt.X;
                         float dy = pt.Y - basePt.Y;
@@ -2686,40 +3077,52 @@ namespace MyCAD.CSharp
                     }
                     else
                     {
-                        var items = GetSelectedItems();
+                        var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
                         var basePt = _interactive.Points[0];
                         float dx = pt.X - basePt.X;
                         float dy = pt.Y - basePt.Y;
                         float dz = pt.Z - basePt.Z;
+                        int copiesCount = _interactive.CopyArrayCount >= 2 ? _interactive.CopyArrayCount - 1 : 1;
                         SceneEntityItem? lastCopy = null;
-                        foreach (var sel in items)
+                        for (int ci = 1; ci <= copiesCount; ci++)
                         {
-                            if (sel.Mesh == null) continue;
-                            var copy = new SceneEntityItem
+                            float ox = dx * ci, oy = dy * ci, oz = dz * ci;
+                            foreach (var sel in items)
                             {
-                                Handle = _seq++,
-                                Name = $"{sel.Name} (Copy)",
-                                Kind = sel.Kind,
-                                Layer = sel.Layer,
-                                AcDbEntity = sel.AcDbEntity,
-                                Mesh = sel.Mesh,
-                                OffsetX = sel.OffsetX + dx,
-                                OffsetY = sel.OffsetY + dy,
-                                OffsetZ = sel.OffsetZ + dz,
-                                EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX + dx, sel.OffsetY + dy, sel.OffsetZ + dz)
-                            };
-                            _entities.Add(copy);
-                            _activeDoc.NodeLayers.Add(copy.Layer);
-                            lastCopy = copy;
+                                if (sel.Mesh == null) continue;
+                                var copy = new SceneEntityItem
+                                {
+                                    Handle = _seq++,
+                                    Name = $"{sel.Name} (Copy)",
+                                    Kind = sel.Kind,
+                                    Layer = sel.Layer,
+                                    AcDbEntity = sel.AcDbEntity,
+                                    Mesh = sel.Mesh,
+                                    OffsetX = sel.OffsetX + ox,
+                                    OffsetY = sel.OffsetY + oy,
+                                    OffsetZ = sel.OffsetZ + oz,
+                                    EdgePoints = MeshToEdgePoints(sel.Mesh, sel.OffsetX + ox, sel.OffsetY + oy, sel.OffsetZ + oz)
+                                };
+                                _entities.Add(copy);
+                                _activeDoc.NodeLayers.Add(copy.Layer);
+                                lastCopy = copy;
+                            }
                         }
                         if (lastCopy != null)
                         {
                             Rebuild3DScene();
                             RefreshViews(lastCopy);
-                            Log($"> COPY: Copied {items.Count} object(s) by ({dx:F2}, {dy:F2}, {dz:F2}). {_interactive.GetNextPrompt()}");
+                            Log($"> COPY: Created {copiesCount} step(s) for {items.Count} object(s) by ({dx:F2}, {dy:F2}, {dz:F2}).");
                         }
-                        _interactive.RefreshJig();
-                        SyncCommandLineUi();
+                        if (_interactive.CopyArrayCount >= 2)
+                        {
+                            CancelInteractiveCommand();
+                        }
+                        else
+                        {
+                            _interactive.RefreshJig();
+                            SyncCommandLineUi();
+                        }
                     }
                     break;
 
@@ -2729,6 +3132,28 @@ namespace MyCAD.CSharp
                         _interactive.RefreshJig();
                         SyncCommandLineUi();
                         Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.RotateSubMode == RefTransformSubMode.AwaitingRef1)
+                    {
+                        _interactive.RotateSubMode = RefTransformSubMode.AwaitingRef2;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.RotateSubMode == RefTransformSubMode.AwaitingRef2)
+                    {
+                        var refP1 = _interactive.Points[^2];
+                        _interactive.RotateRefAngle = Math.Atan2(pt.Y - refP1.Y, pt.X - refP1.X) * 180.0 / Math.PI;
+                        _interactive.RotateSubMode = RefTransformSubMode.AwaitingNewTarget;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.RotateSubMode == RefTransformSubMode.AwaitingNewTarget)
+                    {
+                        var basePt = _interactive.Points[0];
+                        double newDeg = Math.Atan2(pt.Y - basePt.Y, pt.X - basePt.X) * 180.0 / Math.PI;
+                        ExecuteRotateTransform(basePt, newDeg - _interactive.RotateRefAngle);
                     }
                     else
                     {
@@ -2760,6 +3185,29 @@ namespace MyCAD.CSharp
                         _interactive.RefreshJig();
                         SyncCommandLineUi();
                         Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.ScaleSubMode == RefTransformSubMode.AwaitingRef1)
+                    {
+                        _interactive.ScaleSubMode = RefTransformSubMode.AwaitingRef2;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.ScaleSubMode == RefTransformSubMode.AwaitingRef2)
+                    {
+                        var refP1 = _interactive.Points[^2];
+                        _interactive.ScaleRefLength = Math.Max(1e-4, InteractiveCommandSession.Distance(refP1, pt));
+                        _interactive.ScaleSubMode = RefTransformSubMode.AwaitingNewTarget;
+                        _interactive.RefreshJig();
+                        SyncCommandLineUi();
+                        Log($"> {_interactive.CurrentPrompt}");
+                    }
+                    else if (_interactive.ScaleSubMode == RefTransformSubMode.AwaitingNewTarget)
+                    {
+                        var basePt = _interactive.Points[0];
+                        double newLen = InteractiveCommandSession.Distance(basePt, pt);
+                        float factor = (float)Math.Max(0.01, newLen / _interactive.ScaleRefLength);
+                        ExecuteScaleTransform(basePt, factor);
                     }
                     else
                     {
@@ -2825,7 +3273,7 @@ namespace MyCAD.CSharp
 
         private void ExecuteRotateTransform(Vec3CLI basePt, double angleDeg)
         {
-            var items = GetSelectedItems();
+            var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
             RotateCommandService.ApplyRotation(items, basePt, angleDeg, MeshToEdgePoints);
             if (items.Count > 0)
             {
@@ -2838,7 +3286,7 @@ namespace MyCAD.CSharp
 
         private void ExecuteScaleTransform(Vec3CLI basePt, float factor)
         {
-            var items = GetSelectedItems();
+            var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
             ScaleCommandService.ApplyScale(items, basePt, factor, MeshToEdgePoints);
             if (items.Count > 0)
             {
@@ -2852,7 +3300,7 @@ namespace MyCAD.CSharp
         private void ExecuteMirrorTransform(bool eraseSource)
         {
             if (_interactive.Points.Count < 2) { CancelInteractiveCommand(); return; }
-            var items = GetSelectedItems();
+            var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
             var result = MirrorCommandService.ApplyMirror(
                 items, _interactive.Points[0], _interactive.Points[1], eraseSource, () => _seq++, MeshToEdgePoints);
             if (!eraseSource)
@@ -2874,7 +3322,7 @@ namespace MyCAD.CSharp
 
         private void ExecuteRectangularArray(int rows, int cols, float rowSpacing = 90f, float colSpacing = 90f)
         {
-            var items = GetSelectedItems();
+            var items = (_interactive.TransformSourceItemsTag as List<SceneEntityItem>) ?? GetSelectedItems();
             var created = ArrayCommandService.BuildRectangularArray(
                 items, rows, cols, rowSpacing, colSpacing, () => _seq++, MeshToEdgePoints);
             foreach (var copy in created)
@@ -3032,21 +3480,86 @@ namespace MyCAD.CSharp
             return updated;
         }
 
-        private void BeginInteractive(InteractiveCommandKind kind, int selectedCount = 0)
+        private void ConfirmEntitySelection()
         {
-            _interactive.Start(kind, selectedCount);
-            if (kind is InteractiveCommandKind.Move or InteractiveCommandKind.Copy)
+            int[] selIdx = _entitySelection.IsSelecting
+                ? _entitySelection.EndAndGetIndices(GsViewportContainer.ActiveViewport)
+                : GsViewportContainer.ActiveViewport.GetSelectedIndices();
+
+            if (selIdx.Length == 0)
             {
-                var items = GetSelectedItems();
-                _interactive.TransformPreviewItems = items
+                if (_interactive.AwaitingObjectSelection)
+                    _entitySelection.Begin(GsViewportContainer.ActiveViewport);
+                Log($"> No objects selected. {_interactive.CurrentPrompt}");
+                return;
+            }
+
+            _interactive.AwaitingObjectSelection = false;
+            _interactive.SelectedObjectCount = selIdx.Length;
+            var selItems = GetSelectedItems();
+            _interactive.TransformSourceItemsTag = selItems;
+            if (_interactive.ActiveCommand is InteractiveCommandKind.Move or InteractiveCommandKind.Copy)
+            {
+                _interactive.TransformPreviewItems = selItems
                     .Where(x => x.Mesh != null)
                     .Select(x => (x.Mesh!, x.OffsetX, x.OffsetY, x.OffsetZ))
                     .ToList();
             }
+            GsViewportContainer.ActiveViewport.SetPickMode(true);
+            _interactive.RefreshJig();
+            SyncCommandLineUi();
+            CommandInput.Focus();
+            Log($"> {selIdx.Length} found. {_interactive.CurrentPrompt}");
+            if (_interactive.ActiveCommand == InteractiveCommandKind.Array)
+            {
+                var dlg = new ArrayDialog { Owner = this };
+                if (dlg.ShowDialog() == true)
+                    ExecuteRectangularArray(dlg.Rows, dlg.Columns, dlg.RowSpacing, dlg.ColSpacing);
+                else
+                    CancelInteractiveCommand();
+            }
+        }
+
+        private void BeginInteractive(InteractiveCommandKind kind, int selectedCount = 0)
+        {
+            _interactive.Start(kind, selectedCount);
+            bool needsSelection = selectedCount == 0 && kind is
+                InteractiveCommandKind.Move or InteractiveCommandKind.Copy or
+                InteractiveCommandKind.Rotate or InteractiveCommandKind.Mirror or
+                InteractiveCommandKind.Scale or InteractiveCommandKind.Array;
+            if (needsSelection)
+            {
+                _interactive.AwaitingObjectSelection = true;
+                _interactive.SelectedObjectCount = 0;
+                _wasEnterKeyDown = (GetAsyncKeyState(0x0D) & 0x8000) != 0;
+                _wasSpaceKeyDown = (GetAsyncKeyState(0x20) & 0x8000) != 0;
+                _wasEscKeyDown = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+                _entitySelection.Begin(GsViewportContainer.ActiveViewport);
+                _interactive.RefreshJig();
+            }
+            else
+            {
+                _entitySelection.Cancel();
+                if (kind is InteractiveCommandKind.Move or InteractiveCommandKind.Copy or
+                    InteractiveCommandKind.Rotate or InteractiveCommandKind.Mirror or
+                    InteractiveCommandKind.Scale)
+                {
+                    var items = GetSelectedItems();
+                    _interactive.TransformSourceItemsTag = items;
+                    if (kind is InteractiveCommandKind.Move or InteractiveCommandKind.Copy)
+                    {
+                        _interactive.TransformPreviewItems = items
+                            .Where(x => x.Mesh != null)
+                            .Select(x => (x.Mesh!, x.OffsetX, x.OffsetY, x.OffsetZ))
+                            .ToList();
+                    }
+                }
+            }
             _lastJigSx = int.MinValue;
             _lastJigSy = int.MinValue;
             _forceJigRefresh = true;
-            GsViewportContainer.ActiveViewport.SetPickMode(true);
+            if (!needsSelection)
+                GsViewportContainer.ActiveViewport.SetPickMode(true);
             _jigOverlay.Clear();
             SyncCommandLineUi();
             CommandInput.Focus();
@@ -3149,50 +3662,48 @@ namespace MyCAD.CSharp
                     break;
                 case "MOVE":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0) BeginInteractive(InteractiveCommandKind.Move, items.Count);
-                    else Log("> MOVE: Select object(s) first.");
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    BeginInteractive(InteractiveCommandKind.Move, selIdx.Length);
                     break;
                 }
                 case "COPY":
                 case "CO":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0) BeginInteractive(InteractiveCommandKind.Copy, items.Count);
-                    else Log("> COPY: Select object(s) first.");
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    BeginInteractive(InteractiveCommandKind.Copy, selIdx.Length);
                     break;
                 }
                 case "ROTATE":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0) BeginInteractive(InteractiveCommandKind.Rotate, items.Count);
-                    else Log("> ROTATE: Select object(s) first.");
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    BeginInteractive(InteractiveCommandKind.Rotate, selIdx.Length);
                     break;
                 }
                 case "MIRROR":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0) BeginInteractive(InteractiveCommandKind.Mirror, items.Count);
-                    else Log("> MIRROR: Select object(s) first.");
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    BeginInteractive(InteractiveCommandKind.Mirror, selIdx.Length);
                     break;
                 }
                 case "ARRAY":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0)
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    if (selIdx.Length > 0)
                     {
                         var dlg = new ArrayDialog { Owner = this };
                         if (dlg.ShowDialog() == true)
                             ExecuteRectangularArray(dlg.Rows, dlg.Columns, dlg.RowSpacing, dlg.ColSpacing);
                     }
-                    else Log("> ARRAYRECT: Select object(s) first.");
+                    else
+                    {
+                        BeginInteractive(InteractiveCommandKind.Array, 0);
+                    }
                     break;
                 }
                 case "SCALE":
                 {
-                    var items = GetSelectedItems();
-                    if (items.Count > 0) BeginInteractive(InteractiveCommandKind.Scale, items.Count);
-                    else Log("> SCALE: Select object(s) first.");
+                    int[] selIdx = GsViewportContainer.ActiveViewport.GetSelectedIndices();
+                    BeginInteractive(InteractiveCommandKind.Scale, selIdx.Length);
                     break;
                 }
                 case "OFFSET":

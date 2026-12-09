@@ -9,7 +9,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MyCAD.CSharp</RootNamespace>
     <AssemblyName>MyCAD</AssemblyName>
+    <ApplicationIcon>Assets\MyCAD.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\MyCAD.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MyCADCLI\MyCADCLI.vcxproj" />

@@ -177,4 +177,57 @@ void PolylineBuilder::ComputeLengthContinuation(
     *out_z = last_z;
 }
 
+int PolylineBuilder::BuildRectangleVertices(
+    float x0, float y0, float x1, float y1,
+    double fillet_radius, double chamfer_d1, double chamfer_d2,
+    float* out_x, float* out_y, double* out_bulge, int max_count)
+{
+    if (!out_x || !out_y || !out_bulge || max_count < 4) return 0;
+    double minX = std::min(x0, x1);
+    double maxX = std::max(x0, x1);
+    double minY = std::min(y0, y1);
+    double maxY = std::max(y0, y1);
+    double w = maxX - minX;
+    double h = maxY - minY;
+    if (w < 1e-4 || h < 1e-4) return 0;
+
+    if (fillet_radius > 1e-4 && max_count >= 8) {
+        double r = std::min(fillet_radius, std::min(w, h) * 0.5);
+        if (r > 1e-4) {
+            constexpr double kQuarterBulge = 0.41421356237309503; // tan(pi/8)
+            double xs[8] = { minX + r, maxX - r, maxX, maxX, maxX - r, minX + r, minX, minX };
+            double ys[8] = { minY, minY, minY + r, maxY - r, maxY, maxY, maxY - r, minY + r };
+            double bs[8] = { 0.0, kQuarterBulge, 0.0, kQuarterBulge, 0.0, kQuarterBulge, 0.0, kQuarterBulge };
+            for (int i = 0; i < 8; ++i) {
+                out_x[i] = static_cast<float>(xs[i]);
+                out_y[i] = static_cast<float>(ys[i]);
+                out_bulge[i] = bs[i];
+            }
+            return 8;
+        }
+    }
+
+    if (chamfer_d1 > 1e-4 && chamfer_d2 > 1e-4 && max_count >= 8) {
+        double d1 = std::min(chamfer_d1, w * 0.5);
+        double d2 = std::min(chamfer_d2, h * 0.5);
+        double xs[8] = { minX + d1, maxX - d1, maxX, maxX, maxX - d1, minX + d1, minX, minX };
+        double ys[8] = { minY, minY, minY + d2, maxY - d2, maxY, maxY, maxY - d2, minY + d2 };
+        for (int i = 0; i < 8; ++i) {
+            out_x[i] = static_cast<float>(xs[i]);
+            out_y[i] = static_cast<float>(ys[i]);
+            out_bulge[i] = 0.0;
+        }
+        return 8;
+    }
+
+    double xs[4] = { minX, maxX, maxX, minX };
+    double ys[4] = { minY, minY, maxY, maxY };
+    for (int i = 0; i < 4; ++i) {
+        out_x[i] = static_cast<float>(xs[i]);
+        out_y[i] = static_cast<float>(ys[i]);
+        out_bulge[i] = 0.0;
+    }
+    return 4;
+}
+
 }} // namespace MyCAD::Commands

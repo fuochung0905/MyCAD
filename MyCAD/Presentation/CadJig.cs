@@ -347,24 +347,29 @@ namespace MyCAD.CSharp.Presentation
 
     public sealed class CircleJig : EntityJig
     {
-        private readonly Vec3CLI _center;
+        private readonly Vec3CLI _p0;
+        private readonly Vec3CLI? _p1;
+        private readonly CircleInputMode _mode;
         private Vec3CLI _edgePoint;
         private bool _hasSample;
         public bool DiameterMode { get; set; }
 
-        public CircleJig(Vec3CLI center)
-            : base(new AcDbCircleCLI(center, 0.01))
+        public CircleJig(Vec3CLI p0, Vec3CLI? p1 = null, CircleInputMode mode = CircleInputMode.CenterRadius)
+            : base(new AcDbCircleCLI(p0, 0.01))
         {
-            _center = center;
-            _edgePoint = center;
+            _p0 = p0;
+            _p1 = p1;
+            _mode = mode;
+            _edgePoint = p0;
         }
 
         protected override SamplerStatus Sampler(JigPrompts prompts)
         {
+            var basePt = _p1 ?? _p0;
             var opts = new JigPromptPointOptions
             {
                 Message = DiameterMode ? "Specify diameter:" : "Specify radius:",
-                BasePoint = _center,
+                BasePoint = basePt,
                 UseBasePoint = true
             };
             var res = prompts.AcquirePoint(opts);
@@ -378,12 +383,34 @@ namespace MyCAD.CSharp.Presentation
 
         protected override bool Update()
         {
-            double dist = InteractiveCommandSession.Distance(_center, _edgePoint);
+            var circle = (AcDbCircleCLI)Entity;
+            if (_mode == CircleInputMode.TwoPoint)
+            {
+                double dist2p = InteractiveCommandSession.Distance(_p0, _edgePoint);
+                if (dist2p < 1e-4) return false;
+                circle.Center = new Vec3CLI
+                {
+                    X = (_p0.X + _edgePoint.X) * 0.5f,
+                    Y = (_p0.Y + _edgePoint.Y) * 0.5f,
+                    Z = _p0.Z
+                };
+                circle.Radius = dist2p * 0.5;
+                return true;
+            }
+            if (_mode == CircleInputMode.ThreePoint && _p1.HasValue)
+            {
+                var res = ArcCommandCLI.BuildFromThreePoints(_p0, _p1.Value, _edgePoint);
+                if (!res.IsValid || res.Radius < 1e-4) return false;
+                circle.Center = res.Center;
+                circle.Radius = res.Radius;
+                return true;
+            }
+
+            double dist = InteractiveCommandSession.Distance(_p0, _edgePoint);
             double radius = DiameterMode ? dist * 0.5 : dist;
             if (radius < 1e-4) return false;
 
-            var circle = (AcDbCircleCLI)Entity;
-            circle.Center = _center;
+            circle.Center = _p0;
             circle.Radius = radius;
             return true;
         }
@@ -396,7 +423,7 @@ namespace MyCAD.CSharp.Presentation
                 angleDeg = 0;
                 return false;
             }
-            ComputeDistanceAndAngle(_center, _edgePoint, out distance, out angleDeg);
+            ComputeDistanceAndAngle(_p1 ?? _p0, _edgePoint, out distance, out angleDeg);
             return true;
         }
     }
@@ -406,6 +433,12 @@ namespace MyCAD.CSharp.Presentation
         private readonly Vec3CLI _firstCorner;
         private Vec3CLI _otherCorner;
         private bool _hasSample;
+
+        public double FilletRadius { get; set; }
+        public double ChamferD1 { get; set; }
+        public double ChamferD2 { get; set; }
+        public double FixedLength { get; set; }
+        public double FixedWidth { get; set; }
 
         public RectangleJig(Vec3CLI firstCorner)
             : base(new AcDbPolylineCLI(closed: true))
@@ -432,17 +465,31 @@ namespace MyCAD.CSharp.Presentation
 
         protected override bool Update()
         {
-            if (Math.Abs(_otherCorner.X - _firstCorner.X) < 1e-4 &&
-                Math.Abs(_otherCorner.Y - _firstCorner.Y) < 1e-4)
+            Vec3CLI corner2 = _otherCorner;
+            if (FixedLength > 1e-4 && FixedWidth > 1e-4)
+            {
+                float sx = _otherCorner.X >= _firstCorner.X ? 1f : -1f;
+                float sy = _otherCorner.Y >= _firstCorner.Y ? 1f : -1f;
+                corner2 = new Vec3CLI
+                {
+                    X = _firstCorner.X + sx * (float)FixedLength,
+                    Y = _firstCorner.Y + sy * (float)FixedWidth,
+                    Z = _firstCorner.Z
+                };
+            }
+
+            if (Math.Abs(corner2.X - _firstCorner.X) < 1e-4 ||
+                Math.Abs(corner2.Y - _firstCorner.Y) < 1e-4)
                 return false;
+
+            var built = PolylineCommandCLI.BuildRectangle(_firstCorner, corner2, FilletRadius, ChamferD1, ChamferD2);
+            if (built.Vertices.Count < 4) return false;
 
             var poly = (AcDbPolylineCLI)Entity;
             poly.Elevation = _firstCorner.Z;
             poly.Vertices.Clear();
-            poly.Vertices.Add(new PolylineVertexCLI { X = _firstCorner.X, Y = _firstCorner.Y });
-            poly.Vertices.Add(new PolylineVertexCLI { X = _otherCorner.X, Y = _firstCorner.Y });
-            poly.Vertices.Add(new PolylineVertexCLI { X = _otherCorner.X, Y = _otherCorner.Y });
-            poly.Vertices.Add(new PolylineVertexCLI { X = _firstCorner.X, Y = _otherCorner.Y });
+            foreach (var v in built.Vertices)
+                poly.Vertices.Add(v);
             return true;
         }
 
@@ -724,16 +771,18 @@ namespace MyCAD.CSharp.Presentation
         private Vec3CLI _cursor;
         private bool _hasSample;
 
-        public EllipseJig(Vec3CLI axisP1, Vec3CLI axisP2)
+        public EllipseJig(Vec3CLI p0, Vec3CLI p1, bool centerMode = false)
             : base(new AcDbEllipseCLI(
-                new Vec3CLI
-                {
-                    X = (axisP1.X + axisP2.X) * 0.5f,
-                    Y = (axisP1.Y + axisP2.Y) * 0.5f,
-                    Z = (axisP1.Z + axisP2.Z) * 0.5f
-                },
-                Math.Max(0.1, InteractiveCommandSession.Distance(axisP1, axisP2) * 0.5),
-                Math.Max(0.05, InteractiveCommandSession.Distance(axisP1, axisP2) * 0.25)))
+                centerMode
+                    ? p0
+                    : new Vec3CLI
+                    {
+                        X = (p0.X + p1.X) * 0.5f,
+                        Y = (p0.Y + p1.Y) * 0.5f,
+                        Z = (p0.Z + p1.Z) * 0.5f
+                    },
+                Math.Max(0.1, InteractiveCommandSession.Distance(p0, p1) * (centerMode ? 1.0 : 0.5)),
+                Math.Max(0.05, InteractiveCommandSession.Distance(p0, p1) * (centerMode ? 0.5 : 0.25))))
         {
             _center = ((AcDbEllipseCLI)Entity).Center;
             _majorRadius = ((AcDbEllipseCLI)Entity).MajorRadius;

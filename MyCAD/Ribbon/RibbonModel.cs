@@ -235,11 +235,16 @@ namespace MyCAD.CSharp.Ribbon
     }
 
     /// <summary>
-    /// Loads and manages in-process and external .NET assembly (.dll) plugins.
+    /// Loads and manages in-process and external .NET assembly (.dll) plugins
+    /// (supports both MyCAD IMyCadPlugin and AutoCAD IExtensionApplication + [CommandMethod]).
     /// </summary>
     public sealed class PluginManager
     {
         public List<IMyCadPlugin> LoadedPlugins { get; } = new();
+        public List<Autodesk.AutoCAD.Runtime.IExtensionApplication> LoadedAutoCadApps { get; } = new();
+        private readonly HashSet<string> _loadedAssemblyPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _probingDirs = new(StringComparer.OrdinalIgnoreCase);
+        private bool _resolverHooked;
 
         public void Register(IMyCadPlugin plugin, IPluginHost host)
         {
@@ -251,14 +256,78 @@ namespace MyCAD.CSharp.Ribbon
             host.Log($"> [Plugin] Loaded '{plugin.Name}' v{plugin.Version}.");
         }
 
+        private void EnsureAssemblyResolver(string pluginDir)
+        {
+            if (!string.IsNullOrWhiteSpace(pluginDir))
+                _probingDirs.Add(pluginDir);
+
+            if (_resolverHooked) return;
+            _resolverHooked = true;
+            AppDomain.CurrentDomain.AssemblyResolve += (_, args) =>
+            {
+                var name = new AssemblyName(args.Name).Name;
+                if (string.IsNullOrWhiteSpace(name)) return null;
+                foreach (var dir in _probingDirs)
+                {
+                    string candidate = Path.Combine(dir, name + ".dll");
+                    if (File.Exists(candidate))
+                        return Assembly.LoadFrom(candidate);
+                }
+                return null;
+            };
+        }
+
         public int LoadFromAssembly(string dllPath, IPluginHost host)
         {
             if (!File.Exists(dllPath))
                 throw new FileNotFoundException("Plugin assembly not found.", dllPath);
 
-            var asm = Assembly.LoadFrom(dllPath);
+            string fullPath = Path.GetFullPath(dllPath);
+            if (_loadedAssemblyPaths.Contains(fullPath))
+                return 0;
+
+            EnsureAssemblyResolver(Path.GetDirectoryName(fullPath)!);
+
+            // Native C++ ObjectARX-style plugin (.arx or native .dll)
+            if (fullPath.EndsWith(".arx", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Plugins.NativeArxPluginLoader.TryLoadNativePlugin(fullPath, host, out int arxCount))
+                {
+                    _loadedAssemblyPaths.Add(fullPath);
+                    return arxCount;
+                }
+                return 0;
+            }
+
+            Assembly asm;
+            try
+            {
+                asm = Assembly.LoadFrom(fullPath);
+            }
+            catch (BadImageFormatException)
+            {
+                if (Plugins.NativeArxPluginLoader.TryLoadNativePlugin(fullPath, host, out int arxCount))
+                {
+                    _loadedAssemblyPaths.Add(fullPath);
+                    return arxCount;
+                }
+                throw;
+            }
+            _loadedAssemblyPaths.Add(fullPath);
             int count = 0;
-            foreach (var type in asm.GetTypes().Where(t => !t.IsAbstract && typeof(IMyCadPlugin).IsAssignableFrom(t)))
+
+            Type[] types;
+            try
+            {
+                types = asm.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t != null).Cast<Type>().ToArray();
+            }
+
+            // 1. MyCAD native IMyCadPlugin
+            foreach (var type in types.Where(t => !t.IsAbstract && typeof(IMyCadPlugin).IsAssignableFrom(t)))
             {
                 if (Activator.CreateInstance(type) is IMyCadPlugin plugin)
                 {
@@ -266,6 +335,72 @@ namespace MyCAD.CSharp.Ribbon
                     count++;
                 }
             }
+
+            // 2. AutoCAD IExtensionApplication
+            foreach (var type in types.Where(t => !t.IsAbstract && typeof(Autodesk.AutoCAD.Runtime.IExtensionApplication).IsAssignableFrom(t)))
+            {
+                if (LoadedAutoCadApps.Any(a => a.GetType() == type))
+                    continue;
+                if (Activator.CreateInstance(type) is Autodesk.AutoCAD.Runtime.IExtensionApplication app)
+                {
+                    app.Initialize();
+                    LoadedAutoCadApps.Add(app);
+                    host.Log($"> [Plugin] Initialized AutoCAD Extension '{type.FullName}'.");
+                    count++;
+                }
+            }
+
+            // 3. AutoCAD [CommandMethod("...")]
+            int cmdCount = 0;
+            foreach (var type in types.Where(t => t.IsClass && !t.IsAbstract))
+            {
+                object? instance = null;
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))
+                {
+                    var attrs = method.GetCustomAttributes(typeof(Autodesk.AutoCAD.Runtime.CommandMethodAttribute), false)
+                        .OfType<Autodesk.AutoCAD.Runtime.CommandMethodAttribute>()
+                        .ToArray();
+                    if (attrs.Length == 0 || method.GetParameters().Length != 0)
+                        continue;
+
+                    var targetMethod = method;
+                    var targetType = type;
+                    foreach (var attr in attrs)
+                    {
+                        if (string.IsNullOrWhiteSpace(attr.GlobalName)) continue;
+                        string cmdName = attr.GlobalName.Trim().ToUpperInvariant();
+                        host.RegisterCommand(cmdName, h =>
+                        {
+                            try
+                            {
+                                object? target = targetMethod.IsStatic
+                                    ? null
+                                    : (instance ??= Activator.CreateInstance(targetType));
+                                targetMethod.Invoke(target, null);
+                            }
+                            catch (TargetInvocationException tie) when (tie.InnerException != null)
+                            {
+                                h.Log($"> [{cmdName}] ERROR: {tie.InnerException.Message}");
+                            }
+                            catch (Exception ex)
+                            {
+                                h.Log($"> [{cmdName}] ERROR: {ex.Message}");
+                            }
+                        });
+                        cmdCount++;
+                    }
+                }
+            }
+
+            if (cmdCount > 0)
+            {
+                host.Log($"> [Plugin] Registered {cmdCount} [CommandMethod] command(s) from '{Path.GetFileName(fullPath)}'.");
+                count += cmdCount;
+            }
+
+            if (host is MainWindow mw)
+                mw.SyncCompatRibbon();
+
             return count;
         }
     }

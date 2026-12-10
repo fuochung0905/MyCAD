@@ -139,10 +139,17 @@ namespace MyCAD.CSharp
         private readonly PluginManager _pluginManager = new();
         private readonly Dictionary<string, Action<IPluginHost>> _pluginCommands = new(StringComparer.OrdinalIgnoreCase);
         private readonly RibbonWpfRenderer _ribbonRenderer;
+        private readonly Plugins.MyCadCompatBackend _compatBackend;
 
         public RibbonControl Ribbon => _ribbonControl;
         public AcDbDatabaseCLI ActiveDatabase => _db;
         public void RegisterCommand(string commandName, Action<IPluginHost> handler) => _pluginCommands[commandName] = handler;
+        internal string ActiveDocumentTitle => _activeDoc.Title;
+        internal void AddCompatAcDbEntity(string baseName, string kind, AcDbEntityCLI ent, float ox = 0, float oy = 0, float oz = 0)
+            => AddAcDbEntity(baseName, kind, ent, ox, oy, oz);
+        internal int[] GetViewportSelectedIndices() => GsViewportContainer.ActiveViewport.GetSelectedIndices();
+        internal int SceneEntityCount => _entities.Count;
+        internal void SyncCompatRibbon() => _compatBackend.SyncComponentManagerRibbon();
         private readonly DispatcherTimer _hudSyncTimer;
         private int _hudViewIdx;
         private static readonly (string Name, GsViewPreset Preset, float Yaw, float Pitch)[] _viewCycle =
@@ -173,6 +180,10 @@ namespace MyCAD.CSharp
                 if (!string.IsNullOrWhiteSpace(cmd)) ExecuteCommand(cmd);
             });
             _ribbonControl.RibbonChanged += () => _ribbonRenderer.SyncRibbon(_ribbonControl);
+            _compatBackend = new Plugins.MyCadCompatBackend(this);
+            MyCAD.AutoCAD.Compat.MyCadCompatRuntime.Backend = _compatBackend;
+            Plugins.NativeArxPluginLoader.InitializeHost(this);
+            Loaded += (_, _) => LoadStartupPlugins();
             GsViewportContainer.SetSceneModel(_activeDoc.SceneModel);
             RebuildDrawingTabsBar();
 
@@ -4594,21 +4605,12 @@ namespace MyCAD.CSharp
                 {
                     var ofd = new Microsoft.Win32.OpenFileDialog
                     {
-                        Filter = "MyCAD .NET Plugin (*.dll)|*.dll|All Files (*.*)|*.*",
-                        Title = "Load MyCAD Plugin Assembly (NETLOAD)"
+                        Filter = "CAD Plugin (*.dll;*.arx)|*.dll;*.arx|All Files (*.*)|*.*",
+                        Title = "Load Plugin Assembly (NETLOAD / ARXLOAD)"
                     };
                     if (ofd.ShowDialog() == true)
                     {
-                        try
-                        {
-                            int loaded = _pluginManager.LoadFromAssembly(ofd.FileName, this);
-                            if (loaded == 0)
-                                Log($"> NETLOAD: No IMyCadPlugin types found in '{System.IO.Path.GetFileName(ofd.FileName)}'.");
-                        }
-                        catch (Exception ex)
-                        {
-                            Log($"> NETLOAD ERROR: {ex.Message}");
-                        }
+                        LoadPluginDllSafe(ofd.FileName);
                     }
                     break;
                 }
@@ -4619,6 +4621,84 @@ namespace MyCAD.CSharp
                 default:
                     Log($"> [{cmd}] Dispatched to MasterCAD host.");
                     break;
+            }
+        }
+
+        private void LoadPluginDllSafe(string dllPath)
+        {
+            try
+            {
+                int loaded = _pluginManager.LoadFromAssembly(dllPath, this);
+                AppendStartupPluginLog($"OK: {dllPath} (loaded={loaded})");
+                if (loaded == 0)
+                    Log($"> NETLOAD: No plugin entry or [CommandMethod] found in '{System.IO.Path.GetFileName(dllPath)}'.");
+            }
+            catch (Exception ex)
+            {
+                AppendStartupPluginLog($"ERROR: {dllPath} -> {ex}");
+                Log($"> NETLOAD ERROR ({System.IO.Path.GetFileName(dllPath)}): {ex.Message}");
+            }
+        }
+
+        private static void AppendStartupPluginLog(string line)
+        {
+            try
+            {
+                string logPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugin_startup.log");
+                System.IO.File.AppendAllText(logPath, $"[{DateTime.Now:HH:mm:ss}] {line}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        private void LoadPluginsFromScript(string scriptPath)
+        {
+            if (!System.IO.File.Exists(scriptPath)) return;
+            foreach (string rawLine in System.IO.File.ReadAllLines(scriptPath))
+            {
+                string line = rawLine.Trim();
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith(";") || line.StartsWith("#"))
+                    continue;
+                if (line.StartsWith("NETLOAD ", StringComparison.OrdinalIgnoreCase))
+                {
+                    string arg = line.Substring(8).Trim().Trim('"');
+                    if (!string.IsNullOrWhiteSpace(arg))
+                        LoadPluginDllSafe(arg);
+                }
+            }
+        }
+
+        private void LoadStartupPlugins()
+        {
+            // 1. Auto-load *.dll and *.arx in <ExeDir>\Plugins\
+            string pluginsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins");
+            if (System.IO.Directory.Exists(pluginsDir))
+            {
+                foreach (string file in System.IO.Directory.GetFiles(pluginsDir, "*.dll")
+                    .Concat(System.IO.Directory.GetFiles(pluginsDir, "*.arx")))
+                    LoadPluginDllSafe(file);
+            }
+
+            // 2. Parse CLI arguments (/b <script.scr> or --plugin <dll>)
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 1; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if ((arg.Equals("/b", StringComparison.OrdinalIgnoreCase) || arg.Equals("-b", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
+                {
+                    LoadPluginsFromScript(args[++i]);
+                }
+                else if ((arg.Equals("--plugin", StringComparison.OrdinalIgnoreCase) || arg.Equals("-plugin", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
+                {
+                    LoadPluginDllSafe(args[++i]);
+                }
+                else if (arg.EndsWith(".scr", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(arg))
+                {
+                    LoadPluginsFromScript(arg);
+                }
+                else if (arg.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(arg))
+                {
+                    LoadPluginDllSafe(arg);
+                }
             }
         }
     }

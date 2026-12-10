@@ -6,7 +6,11 @@
 #include <vector>
 
 #ifdef _WIN32
-    #define CAD_API __declspec(dllexport)
+    #ifdef CAD_EXPORTS
+        #define CAD_API __declspec(dllexport)
+    #else
+        #define CAD_API __declspec(dllimport)
+    #endif
 #else
     #define CAD_API __attribute__((visibility("default")))
 #endif

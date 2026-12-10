@@ -77,6 +77,7 @@
 
   <ItemGroup>
     <ClInclude Include="..\cpp_core\include\cad_core_c_api.h" />
+    <ClInclude Include="..\cpp_core\include\mycad_arx.h" />
     <ClInclude Include="..\cpp_core\include\cad_types.h" />
     <ClInclude Include="..\cpp_core\include\cad_math_core.h" />
     <ClInclude Include="..\cpp_core\include\cad_snap_core.h" />
@@ -148,6 +149,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\cpp_core\src\cad_core_c_api.cpp" />
+    <ClCompile Include="..\cpp_core\src\arx_host.cpp" />
     <ClCompile Include="..\cpp_core\src\cad_math_core.cpp" />
     <ClCompile Include="..\cpp_core\src\cad_snap_core.cpp" />
     <ClCompile Include="..\cpp_core\src\assimp_loader.cpp" />

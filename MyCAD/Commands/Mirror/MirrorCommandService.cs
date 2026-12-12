@@ -36,6 +36,7 @@ namespace MyCAD.CSharp.Commands.Mirror
                         Normals = sel.Mesh.Normals,
                         Triangles = sel.Mesh.Triangles,
                         Edges = sel.Mesh.Edges,
+                        IsAnnotation = sel.Mesh.IsAnnotation,
                         Bounds = sel.Mesh.Bounds
                     };
                     var copy = new SceneEntityItem

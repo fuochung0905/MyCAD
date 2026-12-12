@@ -28,6 +28,12 @@ $nativeDll = Join-Path $root "refs\native\cad_core.dll"
 if (Test-Path $nativeDll) {
     Copy-Item -Path $nativeDll -Destination $binDir -Force
 }
+Get-ChildItem -LiteralPath (Join-Path $root "refs\native") -Filter "TK*.dll" -File |
+    Copy-Item -Destination $binDir -Force
+$assimpDll = Join-Path $root "refs\native\assimp-vc145-mtd.dll"
+if (Test-Path $assimpDll) {
+    Copy-Item -LiteralPath $assimpDll -Destination $binDir -Force
+}
 
 $cliDll = Join-Path $root "MyCADCLI\bin\$Platform\$Configuration\MyCADCLI.dll"
 if (Test-Path $cliDll) {
@@ -37,6 +43,10 @@ if (Test-Path $cliDll) {
 $compatDll = Join-Path $root "MyCAD.AutoCAD.Compat\bin\$Platform\$Configuration\net8.0-windows\MyCAD.AutoCAD.Compat.dll"
 if (Test-Path $compatDll) {
     Copy-Item -Path $compatDll -Destination $binDir -Force
+}
+$fileIoDll = Join-Path $root "MyCAD\bin\$Platform\$Configuration\net8.0-windows\ACadSharp.dll"
+if (Test-Path $fileIoDll) {
+    Copy-Item -LiteralPath $fileIoDll -Destination $binDir -Force
 }
 
 Write-Host "[MyCAD SDK] Published .h -> $incDir | .lib -> $libDir | .dll -> $binDir"

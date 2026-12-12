@@ -20,7 +20,6 @@ namespace MyCAD.CSharp.Plugins
     internal sealed class MyCadCompatBackend : IMyCadCompatBackend
     {
         private readonly MainWindow _host;
-        private readonly HashSet<long> _syncedHandles = new();
 
         public MyCadCompatBackend(MainWindow host)
         {
@@ -34,7 +33,7 @@ namespace MyCAD.CSharp.Plugins
         public void WriteMessage(string message)
         {
             if (string.IsNullOrEmpty(message)) return;
-            foreach (var rawLine in message.Replace("\r\n", "\n").Split('\n'))
+            foreach (var rawLine in MyCadCompatRuntime.PresentText(message).Replace("\r\n", "\n").Split('\n'))
             {
                 var line = rawLine.TrimEnd();
                 if (!string.IsNullOrWhiteSpace(line))
@@ -45,68 +44,119 @@ namespace MyCAD.CSharp.Plugins
         public void SendStringToExecute(string command)
         {
             if (string.IsNullOrWhiteSpace(command)) return;
-            var clean = command.Trim();
-            _host.Dispatcher.BeginInvoke(new Action(() => _host.ExecuteCommand(clean)));
+            var lines = command.Replace("\x03", "").Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var raw in lines)
+            {
+                var clean = raw.Trim();
+                if (clean.StartsWith('_'))
+                    clean = clean.Substring(1).Trim();
+                if (!string.IsNullOrWhiteSpace(clean))
+                    _host.Dispatcher.BeginInvoke(new Action(() => _host.ExecuteCommand(clean)));
+            }
         }
 
         public PromptPointResult GetPoint(PromptPointOptions options)
         {
-            string defaultVal = options.UseBasePoint
-                ? $"{options.BasePoint.X:0.###},{options.BasePoint.Y:0.###},{options.BasePoint.Z:0.###}"
-                : "0,0,0";
-            string? input = PromptTextDialog(options.Message, defaultVal);
-            if (input == null)
+            Vec3CLI? basePt = options.UseBasePoint ? ToVec3(options.BasePoint) : null;
+            var keywords = new PromptLabels(options.Keywords);
+            if (_host.TryPickPointForCompat(keywords.Message(options.Message), basePt, out var picked, out var textInput, out bool cancelled))
+            {
+                var pt = new Point3d(picked.X, picked.Y, picked.Z);
+                return new PromptPointResult { Status = PromptStatus.OK, Value = pt };
+            }
+
+            if (cancelled)
                 return new PromptPointResult { Status = PromptStatus.Cancel, Value = Point3d.Origin };
 
-            if (string.IsNullOrWhiteSpace(input) && options.AllowNone)
-                return new PromptPointResult { Status = PromptStatus.None, Value = options.UseBasePoint ? options.BasePoint : Point3d.Origin };
+            if (string.IsNullOrWhiteSpace(textInput))
+            {
+                if (options.AllowNone)
+                    return new PromptPointResult { Status = PromptStatus.None, Value = options.UseBasePoint ? options.BasePoint : Point3d.Origin };
+                return new PromptPointResult { Status = PromptStatus.Cancel, Value = Point3d.Origin };
+            }
 
-            if (TryParsePoint3d(input, out var pt))
-                return new PromptPointResult { Status = PromptStatus.OK, Value = pt };
+            if (TryParsePoint3d(textInput, out var parsedPt))
+                return new PromptPointResult { Status = PromptStatus.OK, Value = parsedPt };
 
-            return new PromptPointResult { Status = PromptStatus.Keyword, Value = Point3d.Origin, StringResult = input.Trim() };
+            return new PromptPointResult { Status = PromptStatus.Keyword, Value = Point3d.Origin, StringResult = keywords.Resolve(textInput) };
         }
 
         public PromptEntityResult GetEntity(PromptEntityOptions options)
         {
-            int[] sel = _host.GetViewportSelectedIndices();
-            if (sel.Length > 0)
-                return new PromptEntityResult { Status = PromptStatus.OK, ObjectId = new ObjectId(sel[0] + 1), PickedPoint = Point3d.Origin };
-
-            if (_host.SceneEntityCount > 0)
+            WriteMessage(options.Message);
+            foreach (var entity in SelectedEntities())
             {
-                WriteMessage(options.Message);
-                return new PromptEntityResult { Status = PromptStatus.OK, ObjectId = new ObjectId(_host.SceneEntityCount), PickedPoint = Point3d.Origin };
+                if (options.AllowedClasses.Count != 0 &&
+                    !options.AllowedClasses.Any(rule => rule.Exact ? rule.Type == entity.GetType() : rule.Type.IsInstanceOfType(entity)))
+                {
+                    WriteMessage(options.RejectMessage);
+                    continue;
+                }
+                return new PromptEntityResult { Status = PromptStatus.OK, ObjectId = entity.ObjectId, PickedPoint = Point3d.Origin };
             }
 
-            return new PromptEntityResult { Status = PromptStatus.Cancel, ObjectId = ObjectId.Null, PickedPoint = Point3d.Origin };
+            return new PromptEntityResult { Status = options.AllowNone ? PromptStatus.None : PromptStatus.Cancel };
         }
 
         public PromptSelectionResult GetSelection(PromptSelectionOptions options, SelectionFilter? filter)
         {
-            int[] sel = _host.GetViewportSelectedIndices();
-            if (sel.Length == 0 && _host.SceneEntityCount > 0)
-            {
-                sel = Enumerable.Range(0, _host.SceneEntityCount).ToArray();
-            }
-
-            if (sel.Length == 0)
+            WriteMessage(options.MessageForAdding);
+            var entities = SelectedEntities().Where(entity => Matches(entity, filter));
+            if (options.SingleOnly) entities = entities.Take(1);
+            var ids = entities.Select(entity => entity.ObjectId).ToArray();
+            if (ids.Length == 0)
                 return new PromptSelectionResult { Status = PromptStatus.Cancel };
-
-            var ids = sel.Select(i => new ObjectId(i + 1)).ToArray();
             return new PromptSelectionResult { Status = PromptStatus.OK, Value = SelectionSet.FromObjectIds(ids) };
+        }
+
+        private IEnumerable<Entity> SelectedEntities()
+        {
+            var database = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument?.Database;
+            if (database == null) yield break;
+            foreach (int index in _host.GetViewportSelectedIndices())
+                if (database.TryGetObject(_host.CompatIdAt(index)) is Entity { IsErased: false } entity)
+                    yield return entity;
+        }
+
+        private static bool Matches(Entity entity, SelectionFilter? filter)
+        {
+            if (filter == null) return true;
+            foreach (var condition in filter.GetFilter())
+            {
+                string? actual = (DxfCode)condition.TypeCode switch
+                {
+                    DxfCode.LayerName => entity.Layer,
+                    DxfCode.Start => entity switch
+                    {
+                        Solid3d => "3DSOLID",
+                        BlockReference => "INSERT",
+                        Polyline => "LWPOLYLINE",
+                        Polyline3d => "POLYLINE",
+                        DBText => "TEXT",
+                        DBPoint => "POINT",
+                        SubDMesh => "MESH",
+                        _ => entity.GetType().Name.ToUpperInvariant()
+                    },
+                    _ => null
+                };
+                if (actual == null || condition.Value is not string names ||
+                    !names.Split(',').Any(name => string.Equals(name.Trim(), actual, StringComparison.OrdinalIgnoreCase)))
+                    return false;
+            }
+            return true;
         }
 
         public PromptResult GetKeywords(PromptKeywordOptions options)
         {
-            string kwList = string.Join("/", options.Keywords.Cast<Keyword>().Select(k => k.GlobalName));
-            string defKw = options.Keywords.Default ?? (options.Keywords.Count > 0 ? options.Keywords[0].GlobalName : string.Empty);
-            string? input = PromptTextDialog($"{options.Message} [{kwList}]", defKw);
+            var labels = new PromptLabels(options.Keywords);
+            string defKw = options.Keywords.Default;
+            if (string.IsNullOrEmpty(defKw) && options.Keywords.Count > 0) defKw = options.Keywords[0].GlobalName;
+            string? input = PromptTextDialog(labels.Message(options.Message), labels.Display(defKw));
             if (input == null)
                 return new PromptResult { Status = PromptStatus.Cancel, StringResult = string.Empty };
             if (string.IsNullOrWhiteSpace(input))
                 return new PromptResult { Status = PromptStatus.OK, StringResult = defKw };
-            return new PromptResult { Status = PromptStatus.OK, StringResult = input.Trim() };
+            return new PromptResult { Status = PromptStatus.OK, StringResult = labels.Resolve(input) };
         }
 
         public PromptDoubleResult GetDouble(PromptDoubleOptions options)
@@ -151,26 +201,36 @@ namespace MyCAD.CSharp.Plugins
 
         public void CommitTransaction(Database db, Transaction tx)
         {
+            if (!ReferenceEquals(db, Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument?.Database))
+                return;
             var msId = SymbolUtilityServices.GetBlockModelSpaceId(db);
             if (tx.GetObject(msId, OpenMode.ForRead) is not BlockTableRecord btr)
                 return;
 
-            foreach (ObjectId id in btr)
+            bool rebuild = false;
+            foreach (ObjectId id in btr.ToArray())
             {
-                if (_syncedHandles.Contains(id.OldIdPtr))
+                bool inScene = _host.HasCompatEntity(id);
+                if (inScene && !tx.WrittenObjects.Contains(id))
                     continue;
 
-                if (tx.GetObject(id, OpenMode.ForRead) is not Entity ent)
+                if (tx.GetObject(id, OpenMode.ForRead, openErased: true) is not Entity ent)
                     continue;
-
-                if (ConvertEntity(ent, out var cliEnt, out string baseName, out string kind, out float ox, out float oy, out float oz))
+                if (ent.IsErased || ent is Solid3d { IsNull: true })
                 {
-                    if (!string.IsNullOrWhiteSpace(ent.Layer))
-                        cliEnt.Layer = ent.Layer;
-                    _host.AddCompatAcDbEntity(baseName, kind, cliEnt, ox, oy, oz);
-                    _syncedHandles.Add(id.OldIdPtr);
+                    if (inScene) rebuild |= _host.UpdateCompatAcDbEntity(id, null);
+                    continue;
                 }
+                if (!ConvertEntity(ent, out var cliEnt, out string baseName, out string kind, out float ox, out float oy, out float oz))
+                    continue;
+                if (!string.IsNullOrWhiteSpace(ent.Layer))
+                    cliEnt.Layer = ent.Layer;
+                if (inScene)
+                    rebuild |= _host.UpdateCompatAcDbEntity(id, cliEnt, ox, oy, oz);
+                else
+                    _host.AddCompatAcDbEntity(baseName, kind, cliEnt, id, ox, oy, oz);
             }
+            if (rebuild) _host.RefreshCompatEntities();
         }
 
         /// <summary>
@@ -191,45 +251,54 @@ namespace MyCAD.CSharp.Plugins
                 foreach (var acadPanel in acadTab.Panels)
                 {
                     string panelTitle = acadPanel.Source?.Title ?? "Plugin";
-                    var myPanel = myTab.AddPanel(panelTitle);
                     if (acadPanel.Source == null) continue;
+                    string? panelId = string.IsNullOrWhiteSpace(acadPanel.Source.Id) ? null : acadPanel.Source.Id;
+                    var myPanel = myTab.AddPanel(panelTitle, panelId);
 
-                    AddRibbonItemsRecursive(acadPanel.Source.Items, myPanel);
+                    AddRibbonItemsRecursive(acadPanel.Source.Items, myPanel.Source.Items);
                 }
             }
             _host.Ribbon.Refresh();
         }
 
-        private void AddRibbonItemsRecursive(IEnumerable<Autodesk.Windows.RibbonItem> items, MyCAD.CSharp.Ribbon.RibbonPanel targetPanel)
+        private void AddRibbonItemsRecursive(IEnumerable<Autodesk.Windows.RibbonItem> items,
+            ICollection<MyCAD.CSharp.Ribbon.RibbonItem> destination)
         {
             foreach (var item in items)
             {
                 if (item is Autodesk.Windows.RibbonButton btn)
                 {
-                    string label = string.IsNullOrWhiteSpace(btn.Text) ? (btn.Name ?? "Command") : btn.Text;
+                    string label = string.IsNullOrWhiteSpace(btn.Text)
+                        ? (btn.Name ?? "Command") : btn.Text.Replace('\n', ' ').Trim();
                     string cmd = btn.CommandParameter?.ToString() ?? btn.Id ?? label;
                     string tooltip = btn.ToolTip is Autodesk.Windows.RibbonToolTip rtt
-                        ? $"{rtt.Title}\n{rtt.Content}".Trim()
+                        ? (rtt.Content?.ToString() ?? rtt.Title ?? label)
                         : (btn.ToolTip?.ToString() ?? btn.Description ?? label);
                     bool isLarge = btn.Size == Autodesk.Windows.RibbonItemSize.Large;
 
-                    var myBtn = targetPanel.AddButton(
-                        label,
-                        cmd,
-                        null,
-                        isLarge ? MyCAD.CSharp.Ribbon.RibbonItemSize.Large : MyCAD.CSharp.Ribbon.RibbonItemSize.Standard,
-                        h =>
+                    var myBtn = new MyCAD.CSharp.Ribbon.RibbonButton
+                    {
+                        Id = cmd,
+                        Text = label,
+                        CommandParameter = cmd,
+                        Size = isLarge ? MyCAD.CSharp.Ribbon.RibbonItemSize.Large : MyCAD.CSharp.Ribbon.RibbonItemSize.Standard,
+                        ToolTip = tooltip,
+                        IconImage = isLarge ? btn.LargeImage ?? btn.Image : btn.Image ?? btn.LargeImage,
+                        Handler = h =>
                         {
-                            if (btn.CommandHandler != null && btn.CommandHandler.CanExecute(btn.CommandParameter))
-                                btn.CommandHandler.Execute(btn.CommandParameter);
+                            if (btn.CommandHandler != null && btn.CommandHandler.CanExecute(btn))
+                                btn.CommandHandler.Execute(btn);
                             else if (!string.IsNullOrWhiteSpace(cmd))
-                                h.ExecuteCommand(cmd.Trim());
-                        });
-                    myBtn.ToolTip = tooltip;
+                                h.ExecuteCommand(cmd.Trim().TrimStart('_'));
+                        }
+                    };
+                    destination.Add(myBtn);
                 }
                 else if (item is Autodesk.Windows.RibbonRowPanel row)
                 {
-                    AddRibbonItemsRecursive(row.Items, targetPanel);
+                    var stack = new MyCAD.CSharp.Ribbon.RibbonRowPanel { Rows = 3 };
+                    AddRibbonItemsRecursive(row.Items, stack.Items);
+                    if (stack.Items.Count > 0) destination.Add(stack);
                 }
             }
         }
@@ -286,12 +355,23 @@ namespace MyCAD.CSharp.Plugins
 
                 case Polyline3d pl3:
                 {
-                    var pl = new AcDbPolylineCLI(closed: pl3.Closed);
+                    var pl = new AcDb3dPolylineCLI(pl3.Closed);
                     foreach (Point3d p in pl3.Vertices)
-                        pl.Vertices.Add(new PolylineVertexCLI { X = (float)p.X, Y = (float)p.Y, Bulge = 0 });
+                        pl.Points.Add(ToVec3(p));
                     cliEnt = pl;
                     baseName = "Polyline3D";
                     kind = "Polyline";
+                    return true;
+                }
+
+                case SubDMesh source:
+                {
+                    var mesh = new AcDbSubDMeshCLI { SubdivisionLevel = source.SubdivisionLevel };
+                    mesh.Vertices.AddRange(source.Vertices.Select(ToVec3));
+                    mesh.FaceArray.AddRange(source.FaceArray);
+                    cliEnt = mesh;
+                    baseName = "Mesh";
+                    kind = "Mesh";
                     return true;
                 }
 
@@ -312,6 +392,24 @@ namespace MyCAD.CSharp.Plugins
                     baseName = "Point";
                     kind = "Point";
                     return true;
+
+                case Solid3d solid when !solid.IsNull:
+                {
+                    var tessellation = solid.Tessellate();
+                    var mesh = new CadMeshCLI
+                    {
+                        Vertices = tessellation.Vertices,
+                        Normals = tessellation.Normals,
+                        Triangles = tessellation.Triangles,
+                        Edges = tessellation.Edges
+                    };
+                    var bounds = solid.GeometricExtents;
+                    mesh.Bounds = new AabbCLI { Min = ToVec3(bounds.MinPoint), Max = ToVec3(bounds.MaxPoint) };
+                    cliEnt = new AcDb3dSolidCLI("BRep", mesh);
+                    baseName = "Solid3D";
+                    kind = "Solid3d";
+                    return true;
+                }
 
                 default:
                     cliEnt = null!;
@@ -357,7 +455,7 @@ namespace MyCAD.CSharp.Plugins
             var root = new StackPanel { Margin = new Thickness(12) };
             root.Children.Add(new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(prompt) ? "Enter value:" : prompt.Trim(),
+                Text = string.IsNullOrWhiteSpace(prompt) ? "Enter a value" : MyCadCompatRuntime.PresentText(prompt).Trim(),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8)
             });

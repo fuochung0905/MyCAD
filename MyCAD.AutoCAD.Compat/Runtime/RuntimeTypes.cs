@@ -81,12 +81,6 @@ namespace Autodesk.AutoCAD.Runtime
         public IntegerCollection(System.Collections.Generic.IEnumerable<int> items) : base(items) { }
     }
 
-    public sealed class Point3dCollection : System.Collections.Generic.List<Geometry.Point3d>
-    {
-        public Point3dCollection() { }
-        public Point3dCollection(System.Collections.Generic.IEnumerable<Geometry.Point3d> items) : base(items) { }
-    }
-
     public sealed class DoubleCollection : System.Collections.Generic.List<double>
     {
         public DoubleCollection() { }

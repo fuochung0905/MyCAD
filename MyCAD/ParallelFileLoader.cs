@@ -17,6 +17,8 @@ namespace MyCAD.CSharp
         public CadDocument? Document { get; set; }
         public List<(string Name, string Type, string Layer, uint ColorRgb, CadMeshCLI Mesh)> Items { get; } = new();
         public int NativeAddedCount { get; set; }
+        public int SkippedSplineCount { get; internal set; }
+        public int ApproximatedSplineCount { get; internal set; }
         public long ElapsedMs { get; set; }
     }
 
@@ -49,10 +51,22 @@ namespace MyCAD.CSharp
                 if (flat.Count > 0)
                 {
                     var parsed = new (string Name, string Type, string Layer, uint ColorRgb, CadMeshCLI? Mesh)[flat.Count];
+                    int skippedSplines = 0;
+                    int approximatedSplines = 0;
                     Parallel.For(0, flat.Count, i =>
                     {
                         var (ent, xf, blkCol) = flat[i];
-                        CadMeshCLI? mesh = ConvertEntity(ent, xf);
+                        CadMeshCLI? mesh;
+                        if (ent is Spline spline)
+                        {
+                            mesh = ConvertSpline(spline, xf, out bool approximated);
+                            if (mesh == null) System.Threading.Interlocked.Increment(ref skippedSplines);
+                            else if (approximated) System.Threading.Interlocked.Increment(ref approximatedSplines);
+                        }
+                        else
+                        {
+                            mesh = ConvertEntity(ent, xf);
+                        }
                         if (mesh != null)
                         {
                             string layer = ent.Layer?.Name ?? "0";
@@ -61,6 +75,8 @@ namespace MyCAD.CSharp
                             parsed[i] = ($"{type}_{i + 1}", type, layer, rgb, mesh);
                         }
                     });
+                    result.SkippedSplineCount = skippedSplines;
+                    result.ApproximatedSplineCount = approximatedSplines;
 
                     foreach (var p in parsed)
                     {
@@ -262,8 +278,10 @@ namespace MyCAD.CSharp
                     return FromCurvePoints(circle.PolygonalVertexes(64), true, xf);
                 case Ellipse ellipse:
                     return FromCurvePoints(ellipse.PolygonalVertexes(64), ellipse.IsFullEllipse, xf);
-                case Spline spline:
-                    return FromCurvePoints(spline.PolygonalVertexes(48), spline.IsClosed, xf);
+                case TextEntity text:
+                    return VisibleText(Presentation.CadTextMesh.ForText(text, point => TransformPoint(point, xf)));
+                case MText text:
+                    return VisibleText(Presentation.CadTextMesh.ForMultiline(text, point => TransformPoint(point, xf)));
                 case Face3D f3:
                 {
                     var p0 = TransformPoint(f3.FirstCorner, xf);
@@ -334,6 +352,56 @@ namespace MyCAD.CSharp
                     return null;
             }
         }
+
+        private static CadMeshCLI? ConvertSpline(Spline spline, Matrix4 transform, out bool approximated)
+        {
+            approximated = false;
+            if (TrySampleSpline(spline, out var samples))
+                return FromCurvePoints(samples, spline.IsClosed, transform);
+
+            var fitPoints = new List<XYZ>();
+            foreach (var point in spline.FitPoints)
+            {
+                if (!IsFinite(point)) continue;
+                if (fitPoints.Count == 0 || !point.Equals(fitPoints[^1]))
+                    fitPoints.Add(point);
+            }
+            if (fitPoints.Count < 2) return null;
+
+            if (fitPoints.Count > 2 && !spline.IsClosed && !spline.IsPeriodic &&
+                spline.Degree == 3 && fitPoints.Count == spline.FitPoints.Count)
+            {
+                // Rebuild only the preview. The imported document retains its original fit points.
+                var preview = (Spline)spline.Clone();
+                try
+                {
+                    if (preview.UpdateFromFitPoints() && TrySampleSpline(preview, out samples))
+                        return FromCurvePoints(samples, closed: false, transform);
+                }
+                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                                   or ArithmeticException or IndexOutOfRangeException)
+                {
+                    // Degenerate fit data can still be displayed as connected fit points.
+                }
+            }
+
+            approximated = true;
+            return FromCurvePoints(fitPoints, spline.IsClosed, transform);
+        }
+
+        private static CadMeshCLI? VisibleText(CadMeshCLI mesh) => mesh.Edges.Length > 0 ? mesh : null;
+
+        private static bool TrySampleSpline(Spline spline, out List<XYZ> samples)
+        {
+            samples = new List<XYZ>();
+            if (spline.Degree < 1 || spline.Degree > Spline.MaxDegree ||
+                spline.ControlPoints.Count <= spline.Degree || !spline.ControlPoints.All(IsFinite))
+                return false;
+            return spline.TryPolygonalVertexes(48, out samples) && samples.Count >= 2 && samples.All(IsFinite);
+        }
+
+        private static bool IsFinite(XYZ point) =>
+            double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
 
         private static CadMeshCLI? FromCurvePoints(List<XYZ> rawPts, bool closed, Matrix4 xf)
         {

@@ -110,13 +110,6 @@ namespace MyCAD.CSharp.Dialogs
             CurrentLayerLabel.Text = $"Current Layer: {_layerManager.CurrentLayer}";
         }
 
-        private void SetLoading(bool isLoading, string message = "Updating layer visibility...")
-        {
-            LoadingText.Text = message;
-            LoadingOverlay.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-            MainContentPanel.IsEnabled = !isLoading;
-        }
-
         private void NotifyLayersChanged() => _ = NotifyLayersChangedAsync();
 
         private async Task NotifyLayersChangedAsync()
@@ -129,20 +122,19 @@ namespace MyCAD.CSharp.Dialogs
             }
 
             _isUpdating = true;
-            SetLoading(true);
+            LayerUpdateStatus.Visibility = Visibility.Visible;
             try
             {
-                // Yield so WPF renders the loading overlay before heavy scene visibility updates run.
-                await Dispatcher.Yield(DispatcherPriority.Render);
                 do
                 {
+                    await Dispatcher.Yield(DispatcherPriority.Background);
                     _pendingUpdate = false;
                     await _onLayersChangedAsync();
                 } while (_pendingUpdate);
             }
             finally
             {
-                SetLoading(false);
+                LayerUpdateStatus.Visibility = Visibility.Hidden;
                 _isUpdating = false;
             }
         }

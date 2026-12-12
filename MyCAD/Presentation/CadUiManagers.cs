@@ -213,6 +213,20 @@ namespace MyCAD.CSharp.Presentation
     {
         public AcDbLayerTableCLI Table { get; } = new();
         public List<AcDbLayerTableRecordCLI> OrderedLayers { get; } = new();
+
+        internal byte[] BuildHiddenNodeMask(IReadOnlyList<string> nodeLayers, IReadOnlySet<int> individuallyHidden)
+        {
+            var hiddenLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var layer in OrderedLayers)
+                if (layer.IsOff || layer.IsFrozen)
+                    hiddenLayers.Add(layer.Name);
+
+            var mask = new byte[nodeLayers.Count];
+            for (int i = 0; i < mask.Length; ++i)
+                if (individuallyHidden.Contains(i) || hiddenLayers.Contains(nodeLayers[i]))
+                    mask[i] = 1;
+            return mask;
+        }
         public string CurrentLayer { get; private set; } = "0";
         public bool LayerEvalEnabled { get; set; } = true;
         private readonly Dictionary<string, bool> _preIsolateOffState = new(StringComparer.OrdinalIgnoreCase);

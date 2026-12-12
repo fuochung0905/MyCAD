@@ -231,6 +231,8 @@ CAD_API int32_t gs_model_get_count(void* model);
 CAD_API int32_t gs_model_get_extents(void* model, float* out_min3, float* out_max3);
 CAD_API void gs_model_highlight(void* model, int32_t index, int32_t on);
 CAD_API void gs_model_hide(void* model, int32_t index, int32_t hide);
+// One byte per node starting at index 0. Returns the number of changed nodes.
+CAD_API int32_t gs_model_apply_hidden_mask(void* model, const uint8_t* mask, int32_t count);
 CAD_API void gs_model_invalidate(void* model);                         // kInvalidateAll
 CAD_API int32_t gs_model_get_render_type(void* model);
 CAD_API void gs_model_set_render_type(void* model, int32_t render_type);          // setRenderType
@@ -240,6 +242,7 @@ CAD_API void gs_model_set_view_extents_calculation(void* model, int32_t enable);
 CAD_API void gs_model_set_render_mode_override(void* model, int32_t mode);        // setRenderModeOverride (GS_RM_NONE = tat)
 CAD_API int32_t gs_model_get_render_mode_override(void* model);
 CAD_API void gs_model_set_node_color(void* model, int32_t index, uint32_t rgb, int32_t use_color); // ~setTrueColor
+CAD_API void gs_model_set_mesh_annotations(void* model, const int32_t* indices, int32_t count, int32_t enabled);
 
 CAD_API void gs_view_set_model(void* ctx, void* model);
 CAD_API void* gs_view_get_model(void* ctx);

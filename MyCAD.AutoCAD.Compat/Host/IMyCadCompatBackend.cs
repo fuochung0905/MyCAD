@@ -24,5 +24,6 @@ namespace MyCAD.AutoCAD.Compat
     public static class MyCadCompatRuntime
     {
         public static IMyCadCompatBackend? Backend { get; set; }
+        public static Func<string, string> PresentText { get; set; } = text => text;
     }
 }

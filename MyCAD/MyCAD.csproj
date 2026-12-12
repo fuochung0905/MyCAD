@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\MyCAD.ico" />
+    <InternalsVisibleTo Include="MyCAD.CSharp.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +26,21 @@
   <ItemGroup>
     <None Include="..\refs\native\cad_core.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\refs\native\assimp-vc145-mtd.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKernel.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKMath.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKG2d.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKG3d.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKGeomBase.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKBRep.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKGeomAlgo.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKTopAlgo.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKPrim.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKBO.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKBool.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKFillet.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKOffset.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKShHealing.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\refs\native\TKMesh.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="PublishMyCadSdk" AfterTargets="Build">

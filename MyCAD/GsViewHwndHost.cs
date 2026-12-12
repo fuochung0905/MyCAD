@@ -8,6 +8,7 @@ namespace MyCAD.CSharp
 {
     public sealed class GsViewHwndHost : HwndHost
     {
+        private const uint DefaultBackgroundColor = 0x111E30u;
         private GsViewCLI? _gsView;
         private AcGsManagerCLI? _gsManager;
         private AcGsDeviceCLI? _gsDevice;
@@ -27,6 +28,7 @@ namespace MyCAD.CSharp
             int w = Math.Max(100, (int)ActualWidth);
             int h = Math.Max(100, (int)ActualHeight);
             _gsView = new GsViewCLI(hwndParent.Handle, w, h);
+            _gsView.BackgroundColor = DefaultBackgroundColor;
             _gsManager = new AcGsManagerCLI();
             _gsDevice = _gsManager.CreateAutoCADDevice(hwndParent.Handle, w, h);
             _acGsModel = _gsManager.CreateAutoCADModel();
@@ -112,7 +114,7 @@ namespace MyCAD.CSharp
         public void SetGridVisible(bool visible) => _gsView?.SetGridVisible(visible);
         public uint BackgroundColor
         {
-            get => _gsView?.BackgroundColor ?? 0x16181Du;
+            get => _gsView?.BackgroundColor ?? DefaultBackgroundColor;
             set { if (_gsView != null) _gsView.BackgroundColor = value; }
         }
 

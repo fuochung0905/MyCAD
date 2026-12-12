@@ -1,734 +1,925 @@
-﻿<Window x:Class="MyCAD.CSharp.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:MyCAD.CSharp"
-        Title="MyCAD Studio - AutoCAD-Grade Viewport, VPORTS &amp; Multi-Document Engine" Width="1440" Height="900"
-        Icon="Assets/MyCAD.ico"
-        WindowStartupLocation="CenterScreen"
-        Background="#16181D" Foreground="#E6EAF0">
-    <Window.Resources>
-        <Style TargetType="Button" x:Key="RibbonBtn">
-            <Setter Property="Background" Value="#252932" />
-            <Setter Property="Foreground" Value="#E6EAF0" />
-            <Setter Property="BorderBrush" Value="#3A404D" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="Margin" Value="2,2" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-
-        <Style TargetType="Button" x:Key="RibbonLargeBtn" BasedOn="{StaticResource RibbonBtn}">
-            <Setter Property="Padding" Value="12,10" />
-            <Setter Property="Margin" Value="3,4" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-
-        <!-- NewCAD Ribbon Concept: Vector Icon-Above-Label Tool Button -->
-        <Style TargetType="Button" x:Key="RibbonToolBtn">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#E8EDF4" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="MinWidth" Value="57" />
-            <Setter Property="Height" Value="75" />
-            <Setter Property="Padding" Value="6,5" />
-            <Setter Property="Margin" Value="1,0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3B4654" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#174D7E" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#388ED0" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style TargetType="Button" x:Key="RibbonToolLargeBtn" BasedOn="{StaticResource RibbonToolBtn}">
-            <Setter Property="MinWidth" Value="72" />
-        </Style>
-
-        <Style TargetType="Button" x:Key="RibbonToolSmallBtn" BasedOn="{StaticResource RibbonBtn}">
-            <Setter Property="Background" Value="#3B4252" />
-            <Setter Property="BorderBrush" Value="#434C5E" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Padding" Value="10,2" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-        </Style>
-
-        <Style TargetType="Path" x:Key="ToolIcon">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Stretch" Value="Uniform" />
-            <Setter Property="Stroke" Value="#E8EDF4" />
-            <Setter Property="StrokeThickness" Value="1.7" />
-            <Setter Property="StrokeStartLineCap" Value="Round" />
-            <Setter Property="StrokeEndLineCap" Value="Round" />
-            <Setter Property="StrokeLineJoin" Value="Round" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,0,0,5" />
-        </Style>
-
-        <Style TargetType="TextBlock" x:Key="ToolLabel">
-            <Setter Property="FontSize" Value="10" />
-            <Setter Property="Foreground" Value="#E8EDF4" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="TextAlignment" Value="Center" />
-        </Style>
-
-        <Style TargetType="Border" x:Key="RibbonPanelBorder">
-            <Setter Property="BorderBrush" Value="#46515F" />
-            <Setter Property="BorderThickness" Value="0,0,1,0" />
-            <Setter Property="Padding" Value="9,6,9,4" />
-        </Style>
-
-        <Style TargetType="TextBlock" x:Key="RibbonPanelCaption">
-            <Setter Property="FontSize" Value="10" />
-            <Setter Property="Foreground" Value="#9EABBA" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
-
-        <Style TargetType="Button" x:Key="HudPillBtn">
-            <Setter Property="Background" Value="#CC1E2228" />
-            <Setter Property="Foreground" Value="#A0C8F0" />
-            <Setter Property="BorderBrush" Value="#D2414B5A" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="9,3" />
-            <Setter Property="Margin" Value="0,0,5,0" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-
-        <Style TargetType="ToggleButton" x:Key="StatusToggle">
-            <Setter Property="Background" Value="#1E222A" />
-            <Setter Property="Foreground" Value="#9AA5B5" />
-            <Setter Property="BorderBrush" Value="#3D4454" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="7,1" />
-            <Setter Property="Margin" Value="2,1" />
-            <Setter Property="FontSize" Value="11" />
-            <Style.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Background" Value="#007ACC" />
-                    <Setter Property="Foreground" Value="White" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="#C5CFDB" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,2,0,0"
-                                CornerRadius="5,5,0,0" Padding="14,7" Margin="0,0,2,0">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2B323C" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#45A7FF" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#3B4654" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
-
-    <DockPanel>
-        <!-- 1. Top Menu Bar (File | Edit | Draw (Jigs) | View | Tools) -->
-        <Menu DockPanel.Dock="Top" Background="#14161A" Foreground="#C8D0DC" BorderBrush="#262A32" BorderThickness="0,0,0,1">
-            <MenuItem Header="File" Background="#14161A" Foreground="#C8D0DC">
-                <MenuItem Header="New Drawing" InputGestureText="Ctrl+N" Click="OnNewDrawingTab" />
-                <MenuItem Header="Open..." InputGestureText="Ctrl+O" Click="OnOpenFile" />
-                <MenuItem Header="Save" InputGestureText="Ctrl+S" Click="OnSaveFile" />
-                <MenuItem Header="Save As..." InputGestureText="Ctrl+Shift+S" Click="OnSaveAsFile" />
-                <Separator />
-                <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="OnExitApp" />
-            </MenuItem>
-            <MenuItem Header="Edit" Background="#14161A" Foreground="#C8D0DC">
-                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Click="OnUndo" />
-                <MenuItem Header="Clear Scene" Click="OnClear" />
-            </MenuItem>
-            <MenuItem Header="Draw (Jigs)" Background="#14161A" Foreground="#C8D0DC">
-                <MenuItem Header="Box" Click="OnAddBox" />
-                <MenuItem Header="Cylinder" Click="OnAddCylinder" />
-                <MenuItem Header="Sphere" Click="OnAddSphere" />
-            </MenuItem>
-            <MenuItem Header="View" Background="#14161A" Foreground="#C8D0DC">
-                <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
-                <MenuItem Header="Regen Bitmap Preview" Click="OnRegen" />
-            </MenuItem>
-            <MenuItem Header="Tools" Background="#14161A" Foreground="#C8D0DC">
-                <MenuItem Header="Stress 100k Edges (Bitmap)" Click="OnStress100k" />
-            </MenuItem>
+<Window x:Class="MyCAD.CSharp.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:MyCAD.CSharp" xmlns:ui="clr-namespace:MyCAD.CSharp.Presentation" Title="MyCAD Studio" Width="1440" Height="900" MinWidth="1000" MinHeight="650" Icon="Assets/MyCAD.ico" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" FontFamily="Segoe UI" Background="{StaticResource ShellBrush}" Foreground="{StaticResource DarkTextBrush}">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="{StaticResource TitleBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,0,0,1" Padding="10,3">
+      <StackPanel Orientation="Horizontal">
+        <Border Background="#2A5683" CornerRadius="4" Width="28" Height="28" Margin="0,0,8,0">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Stroke="White" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" />
+          </Viewbox>
+        </Border>
+        <TextBlock Text="MyCAD Studio" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
+        <Menu Background="{StaticResource TitleBrush}" Foreground="{StaticResource DarkTextBrush}" VerticalAlignment="Center">
+          <MenuItem Header="File">
+            <MenuItem Header="New Drawing" InputGestureText="Ctrl+N" Click="OnNewDrawingTab" />
+            <MenuItem Header="Open..." InputGestureText="Ctrl+O" Click="OnOpenFile" />
+            <MenuItem Header="Save" InputGestureText="Ctrl+S" Click="OnSaveFile" />
+            <MenuItem Header="Save As..." InputGestureText="Ctrl+Shift+S" Click="OnSaveAsFile" />
+            <Separator />
+            <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="OnExitApp" />
+          </MenuItem>
+          <MenuItem Header="Edit">
+            <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Click="OnUndo" />
+            <MenuItem Header="Clear Scene" Click="OnClear" />
+          </MenuItem>
+          <MenuItem Header="Model">
+            <MenuItem Header="Box" Click="OnAddBox" />
+            <MenuItem Header="Cylinder" Click="OnAddCylinder" />
+            <MenuItem Header="Sphere" Click="OnAddSphere" />
+          </MenuItem>
+          <MenuItem Header="View">
+            <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
+            <MenuItem Header="Regenerate Preview" Click="OnRegen" />
+          </MenuItem>
+          <MenuItem Header="Tools">
+            <MenuItem Header="Load Plug-in..." Tag="NETLOAD" Click="OnCommandButton" />
+            <Separator />
+            <MenuItem Header="Viewport Benchmark" Click="OnStress100k" />
+          </MenuItem>
         </Menu>
-
-        <!-- 2. NewCAD Ribbon UI: Quick Access Toolbar + Vector Icon Ribbon Tabs -->
-        <DockPanel x:Name="RibbonDock" DockPanel.Dock="Top" Background="#252B33">
-            <Border DockPanel.Dock="Top" Background="#222831" BorderBrush="#46515F" BorderThickness="0,0,0,1" Padding="8,4">
-                <StackPanel Orientation="Horizontal">
-                    <Border CornerRadius="7" Padding="6,4,10,4" Margin="0,0,12,0"
-                            BorderBrush="#5938BDF8" BorderThickness="1">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#2438BDF8" Offset="0" />
-                                <GradientStop Color="#242563EB" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Canvas Width="28" Height="28" Margin="0,0,8,0">
-                                <Rectangle Canvas.Left="2" Canvas.Top="2" Width="24" Height="24" RadiusX="6" RadiusY="6"
-                                           Fill="#182232" Stroke="#38BDF8" StrokeThickness="1.6" />
-                                <Polygon Points="14,6 21,10 21,18 14,22 7,18 7,10"
-                                         Fill="#1F38BDF8" Stroke="#60A5FA" StrokeThickness="1.5" StrokeLineJoin="Round" />
-                                <Line X1="14" Y1="14" X2="14" Y2="6" Stroke="#38BDF8" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <Line X1="14" Y1="14" X2="21" Y2="18" Stroke="#38BDF8" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <Line X1="14" Y1="14" X2="7" Y2="18" Stroke="#38BDF8" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <Ellipse Canvas.Left="11.8" Canvas.Top="11.8" Width="4.4" Height="4.4" Fill="#FFFFFF" />
-                            </Canvas>
-                            <StackPanel VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="My" Foreground="#FFFFFF" FontWeight="ExtraBold" FontSize="14" />
-                                    <TextBlock Text="CAD" Foreground="#38BDF8" FontWeight="ExtraBold" FontSize="14" />
-                                </StackPanel>
-                                <TextBlock Text="PRECISION STUDIO" Foreground="#9AA4B5" FontWeight="SemiBold" FontSize="8.5" Margin="0,-1,0,0" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                    <Button Style="{StaticResource RibbonBtn}" Content="＋ New" Background="Transparent" BorderThickness="0" Padding="7,3" Click="OnNewDrawingTab" />
-                    <Button Style="{StaticResource RibbonBtn}" Content="▱ Open" Background="Transparent" BorderThickness="0" Padding="7,3" Click="OnOpenFile" />
-                    <Button Style="{StaticResource RibbonBtn}" Content="▣ Save" Background="Transparent" BorderThickness="0" Padding="7,3" Click="OnSaveFile" />
-                    <Button Style="{StaticResource RibbonBtn}" Content="↶ Undo" Background="Transparent" BorderThickness="0" Padding="7,3" Click="OnUndo" />
-                    <Button Style="{StaticResource RibbonBtn}" Content="⛶ Zoom" Background="Transparent" BorderThickness="0" Padding="7,3" Click="OnZoomExtents" />
-                </StackPanel>
-            </Border>
-
-            <TabControl x:Name="MainRibbonTabControl" Background="#2B303A" BorderBrush="#434C5E" BorderThickness="0,1,0,1" Height="156" Padding="0">
-                <!-- TAB 1: HOME (2D TONG HOP) -->
-                <TabItem Header="Home (2D Tổng hợp)">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Background="#2B303A">
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="DRAW" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="LINE" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,20 L20,4" /><TextBlock Style="{StaticResource ToolLabel}" Text="Line" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="PLINE" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M3,18 L8,5 L15,17 L21,8" /><TextBlock Style="{StaticResource ToolLabel}" Text="Polyline" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="CIRCLE" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,4 A8,8 0 1,1 11.99,4 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Circle" /></StackPanel>
-                                        </Button>
-                                        <StackPanel VerticalAlignment="Center" Margin="4,0,2,0">
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ARC" Click="OnCommandButton" Margin="0,0,0,3">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="◜ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Arc" FontSize="11" /></StackPanel>
-                                            </Button>
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="RECT" Click="OnCommandButton" Margin="0,0,0,3">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="▭ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Rectangle" FontSize="11" /></StackPanel>
-                                            </Button>
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="HATCH" Click="OnCommandButton">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="▦ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Hatch" FontSize="11" /></StackPanel>
-                                            </Button>
-                                        </StackPanel>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="BOX" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" /><TextBlock Style="{StaticResource ToolLabel}" Text="Box" /></StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="MODIFY" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="MOVE" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M2,12 H22 M12,2 L9,5 M12,2 L15,5 M22,12 L19,9 M22,12 L19,15 M12,22 L9,19 M12,22 L15,19 M2,12 L5,9 M2,12 L5,15" /><TextBlock Style="{StaticResource ToolLabel}" Text="Move" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="COPY" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M8,8 H19 V19 H8 Z M5,16 H4 V4 H16 V5" /><TextBlock Style="{StaticResource ToolLabel}" Text="Copy" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="OFFSET" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,16 L16,4 M8,20 L20,8" /><TextBlock Style="{StaticResource ToolLabel}" Text="Offset" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="TRIM" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,6 H20 M14,3 L14,21" /><TextBlock Style="{StaticResource ToolLabel}" Text="Trim" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="FILLET" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 A6,6 0 0,1 10,4 H20" /><TextBlock Style="{StaticResource ToolLabel}" Text="Fillet" /></StackPanel>
-                                        </Button>
-                                        <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ROTATE" Click="OnCommandButton" Margin="0,0,0,3">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="↻ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Rotate" FontSize="11" /></StackPanel>
-                                            </Button>
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="EXTEND" Click="OnCommandButton" Margin="0,0,0,3">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="⇥ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Extend" FontSize="11" /></StackPanel>
-                                            </Button>
-                                            <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ARRAY" Click="OnCommandButton">
-                                                <StackPanel Orientation="Horizontal"><TextBlock Text="⋮⋮ " Foreground="#88C0D0" FontSize="12" /><TextBlock Text="Array" FontSize="11" /></StackPanel>
-                                            </Button>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-
-                            <Border Padding="9,6,9,4">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="LAYERS &amp; ANNOTATION" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="LAYER" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,3 L2,8 L12,13 L22,8 Z M2,12 L12,17 L22,12 M2,16 L12,21 L22,16" /><TextBlock Style="{StaticResource ToolLabel}" Text="Layers" /></StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="DIMLINEAR" Click="OnCommandButton">
-                                            <StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 V6 M20,18 V6 M4,10 H20 M7,7 L4,10 L7,13 M17,7 L20,10 L17,13" /><TextBlock Style="{StaticResource ToolLabel}" Text="Dimension" /></StackPanel>
-                                        </Button>
-                                        <StackPanel VerticalAlignment="Center" Margin="6,0,0,0">
-                                            <TextBlock Text="Active Layer" FontSize="10" Foreground="#9EABBA" Margin="0,0,0,4" />
-                                            <ComboBox x:Name="LayerRibbonCombo" Width="130" SelectedIndex="0" SelectionChanged="OnRibbonLayerChanged">
-                                                <ComboBoxItem Content="0" />
-                                                <ComboBoxItem Content="3D_SOLIDS" />
-                                                <ComboBoxItem Content="CUT_OUTER" />
-                                                <ComboBoxItem Content="DIMENSIONS" />
-                                                <ComboBoxItem Content="ANNOTATIONS" />
-                                            </ComboBox>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-
-                <!-- TAB 2: DRAW -->
-                <TabItem Header="Draw">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Background="#2B303A">
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="2D DRAW COMMANDS" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="LINE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,20 L20,4" /><TextBlock Style="{StaticResource ToolLabel}" Text="Line" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="PLINE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M3,18 L8,5 L15,17 L21,8" /><TextBlock Style="{StaticResource ToolLabel}" Text="Polyline" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="CIRCLE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,4 A8,8 0 1,1 11.99,4 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Circle" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ARC" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 A12,12 0 0,1 20,6" /><TextBlock Style="{StaticResource ToolLabel}" Text="Arc" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="RECT" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,6 H20 V18 H4 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Rectangle" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="POLYGON" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,3 L20,8 L17,18 H7 L4,8 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Polygon" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ELLIPSE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M3,12 A9,5 0 1,1 21,12 A9,5 0 1,1 3,12 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Ellipse" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="HATCH" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,5 H20 V19 H4 Z M4,13 L12,5 M6,19 L20,5 M14,19 L20,13" /><TextBlock Style="{StaticResource ToolLabel}" Text="Hatch" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="MTEXT" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M5,5 H19 M12,5 V19 M9,19 H15" /><TextBlock Style="{StaticResource ToolLabel}" Text="Multiline Text" /></StackPanel></Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Padding="9,6,9,4">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="3D SOLID" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="BOX" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" /><TextBlock Style="{StaticResource ToolLabel}" Text="Box" /></StackPanel></Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-
-                <!-- TAB 3: MODIFY -->
-                <TabItem Header="Modify">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Background="#2B303A">
-                            <Border Padding="9,6,9,4">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="2D MODIFY COMMANDS" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="MOVE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M2,12 H22 M12,2 L9,5 M12,2 L15,5 M22,12 L19,9 M22,12 L19,15 M12,22 L9,19 M12,22 L15,19 M2,12 L5,9 M2,12 L5,15" /><TextBlock Style="{StaticResource ToolLabel}" Text="Move" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="COPY" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M8,8 H19 V19 H8 Z M5,16 H4 V4 H16 V5" /><TextBlock Style="{StaticResource ToolLabel}" Text="Copy" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ROTATE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M20,11 A8,8 0 1,0 18,17 M20,4 V11 H13" /><TextBlock Style="{StaticResource ToolLabel}" Text="Rotate" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="SCALE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,12 H12 V20 H4 Z M4,4 H20 V20" /><TextBlock Style="{StaticResource ToolLabel}" Text="Scale" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="TRIM" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,6 H20 M14,3 L14,21" /><TextBlock Style="{StaticResource ToolLabel}" Text="Trim" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="EXTEND" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,12 H15 M19,4 V20 M12,9 L15,12 L12,15" /><TextBlock Style="{StaticResource ToolLabel}" Text="Extend" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="OFFSET" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,16 L16,4 M8,20 L20,8" /><TextBlock Style="{StaticResource ToolLabel}" Text="Offset" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="MIRROR" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M9,5 L4,8 V16 L9,19 Z M15,5 L20,8 V16 L15,19 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Mirror" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="FILLET" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 A6,6 0 0,1 10,4 H20" /><TextBlock Style="{StaticResource ToolLabel}" Text="Fillet" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="CHAMFER" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 L10,4 H20" /><TextBlock Style="{StaticResource ToolLabel}" Text="Chamfer" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ARRAY" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M3,4 H8 V9 H3 Z M10,4 H15 V9 H10 Z M17,4 H21 V9 H17 Z M3,13 H8 V18 H3 Z M10,13 H15 V18 H10 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Array" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="EXPLODE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,3 V7 M12,17 V21 M3,12 H7 M17,12 H21 M6,6 L9,9 M15,15 L18,18 M18,6 L15,9 M9,15 L6,18" /><TextBlock Style="{StaticResource ToolLabel}" Text="Explode" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ERASE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M5,7 H19 M9,7 V4 H15 V7 M7,7 L8,20 H16 L17,7" /><TextBlock Style="{StaticResource ToolLabel}" Text="Erase" /></StackPanel></Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-
-                <!-- TAB 4: LAYERS, ANNOTATION & VIEW -->
-                <TabItem Header="Layers, Annotation &amp; View">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Background="#2B303A">
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="LAYERS &amp; PROPERTIES" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="LAYER" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,3 L2,8 L12,13 L22,8 Z M2,12 L12,17 L22,12 M2,16 L12,21 L22,16" /><TextBlock Style="{StaticResource ToolLabel}" Text="Layer Props" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="MATCHPROP" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 L10,12 L17,5 L20,8 L13,15 L7,21 Z" /><TextBlock Style="{StaticResource ToolLabel}" Text="Match Props" /></StackPanel></Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="DIMENSIONS" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMLINEAR" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,18 V6 M20,18 V6 M4,10 H20" /><TextBlock Style="{StaticResource ToolLabel}" Text="Linear" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMALIGNED" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M5,19 L19,5 M4,12 L12,4" /><TextBlock Style="{StaticResource ToolLabel}" Text="Aligned" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolLargeBtn}" Tag="DIMSTYLE" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,9 A3,3 0 1,1 11.99,9 Z M12,3 V5 M12,19 V21 M3,12 H5 M19,12 H21" /><TextBlock Style="{StaticResource ToolLabel}" Text="Dim Style" /></StackPanel></Button>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Style="{StaticResource RibbonPanelBorder}">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="NAVIGATE / VIEW" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="ZOOM" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M10.5,4 A6.5,6.5 0 1,1 10.49,4 Z M15.5,15.5 L21,21" /><TextBlock Style="{StaticResource ToolLabel}" Text="Zoom" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Tag="PAN" Click="OnCommandButton"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M12,3 V21 M3,12 H21" /><TextBlock Style="{StaticResource ToolLabel}" Text="Pan" /></StackPanel></Button>
-                                        <Button Style="{StaticResource RibbonToolBtn}" Click="OnRegen"><StackPanel><Path Style="{StaticResource ToolIcon}" Data="M4,12 L9,17 L20,6" /><TextBlock Style="{StaticResource ToolLabel}" Text="Regenerate" /></StackPanel></Button>
-                                        <UniformGrid Columns="2" Rows="2" Margin="4,6">
-                                            <Button Style="{StaticResource RibbonBtn}" Content="Iso" Click="OnViewIso" />
-                                            <Button Style="{StaticResource RibbonBtn}" Content="Top" Click="OnViewTop" />
-                                            <Button Style="{StaticResource RibbonBtn}" Content="Front" Click="OnViewFront" />
-                                            <Button Style="{StaticResource RibbonBtn}" Content="Right" Click="OnViewRight" />
-                                        </UniformGrid>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Padding="9,6,9,4">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="DISPLAY &amp; LOD" />
-                                    <StackPanel Orientation="Horizontal">
-                                        <StackPanel VerticalAlignment="Center" Margin="4,0">
-                                            <ComboBox x:Name="VisualStyleCombo" Width="136" Margin="0,0,0,6" SelectedIndex="5" SelectionChanged="OnVisualStyleChanged">
-                                                <ComboBoxItem Content="2D Wireframe" />
-                                                <ComboBoxItem Content="Wireframe" />
-                                                <ComboBoxItem Content="Hidden" />
-                                                <ComboBoxItem Content="Conceptual" />
-                                                <ComboBoxItem Content="Shaded" />
-                                                <ComboBoxItem Content="Shaded with Edges" />
-                                                <ComboBoxItem Content="Shades of Gray" />
-                                                <ComboBoxItem Content="Sketchy" />
-                                                <ComboBoxItem Content="X-Ray" />
-                                                <ComboBoxItem Content="Realistic" />
-                                            </ComboBox>
-                                            <ComboBox x:Name="VportsCombo" Width="136" SelectedIndex="0" SelectionChanged="OnVportsChanged">
-                                                <ComboBoxItem Content="Single" />
-                                                <ComboBoxItem Content="2 Vertical" />
-                                                <ComboBoxItem Content="2 Horizontal" />
-                                                <ComboBoxItem Content="4 Equal" />
-                                            </ComboBox>
-                                        </StackPanel>
-                                        <ToggleButton x:Name="RibbonLodBtn" Style="{StaticResource StatusToggle}" Content="Auto LOD" IsChecked="True" Padding="8,4" Margin="4,22" Checked="OnLodChanged" Unchecked="OnLodChanged" />
-                                        <ToggleButton x:Name="RibbonLodColorBtn" Style="{StaticResource StatusToggle}" Content="LOD Color" IsChecked="False" Padding="8,4" Margin="2,22" Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-            </TabControl>
-        </DockPanel>
-
-        <!-- 3. Bottom Drafting Status Bar -->
-        <Border DockPanel.Dock="Bottom" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="26">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,2">
-                    <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggle}" Content="GRID F7" IsChecked="True" />
-                    <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggle}" Content="SNAP F9" />
-                    <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggle}" Content="ORTHO F8" />
-                    <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggle}" Content="POLAR F10" />
-                    <ToggleButton x:Name="BtnOsnap" Style="{StaticResource StatusToggle}" Content="OSNAP F3" IsChecked="True" />
-                    <ToggleButton x:Name="BtnOsnap3D" Style="{StaticResource StatusToggle}" Content="3DOSNAP F4" IsChecked="True" />
-                    <ToggleButton x:Name="BtnDucs" Style="{StaticResource StatusToggle}" Content="DUCS F6" IsChecked="True" />
-                    <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggle}" Content="DYN F12" IsChecked="True" />
-                    <ToggleButton x:Name="BtnLod" Style="{StaticResource StatusToggle}" Content="AUTO LOD" IsChecked="True" Checked="OnLodChanged" Unchecked="OnLodChanged" />
-                    <ToggleButton x:Name="BtnLodColors" Style="{StaticResource StatusToggle}" Content="LOD COLOR" IsChecked="False" Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
-                    <ToggleButton x:Name="BtnCleanScreen" Style="{StaticResource StatusToggle}" Content="CLEAN" Checked="OnCleanScreenChanged" Unchecked="OnCleanScreenChanged" />
-                </StackPanel>
-                <TextBlock x:Name="StatusText" Text="Ready" Foreground="#A8B3C2" VerticalAlignment="Center" Margin="10,0" FontSize="11" />
+        <Border Width="1" Margin="8,4" Background="{StaticResource DarkLineBrush}" />
+        <Button Style="{StaticResource QuickButton}" Click="OnNewDrawingTab"
+                ui:ToolHint.Title="New Drawing" ui:ToolHint.Detail="Create a drawing tab. Shortcut: Ctrl+N.">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Data="M6,3 H14 L19,8 V21 H6 Z M14,3 V8 H19 M9,15 H16 M12.5,11.5 V18.5" Stroke="{StaticResource SkyBrush}" />
+          </Viewbox>
+        </Button>
+        <Button Style="{StaticResource QuickButton}" Click="OnOpenFile"
+                ui:ToolHint.Title="Open Drawing" ui:ToolHint.Detail="Open a CAD or 3D model file. Shortcut: Ctrl+O.">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Data="M3,19 V6 H10 L12,9 H21 L18,19 Z M3,19 L7,11 H20" Stroke="{StaticResource SkyBrush}" />
+          </Viewbox>
+        </Button>
+        <Button Style="{StaticResource QuickButton}" Click="OnSaveFile"
+                ui:ToolHint.Title="Save Drawing" ui:ToolHint.Detail="Save the active drawing. Shortcut: Ctrl+S.">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Data="M4,3 H17 L20,6 V21 H4 Z M8,3 V10 H16 V3 M8,21 V14 H16 V21" Stroke="{StaticResource SkyBrush}" />
+          </Viewbox>
+        </Button>
+        <Button Style="{StaticResource QuickButton}" Click="OnUndo"
+                ui:ToolHint.Title="Undo" ui:ToolHint.Detail="Undo the most recent supported drawing action. Shortcut: Ctrl+Z.">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Data="M8,6 L3,11 L8,16 M3,11 H15 A5,5 0 0,1 15,21" Stroke="{StaticResource SkyBrush}" />
+          </Viewbox>
+        </Button>
+        <Button Style="{StaticResource QuickButton}" Click="OnZoomExtents"
+                ui:ToolHint.Title="Zoom Extents" ui:ToolHint.Detail="Fit the drawing in the active viewport.">
+          <Viewbox Width="18" Height="18">
+            <Path Style="{StaticResource ToolIcon}" Data="M3,9 V3 H9 M15,3 H21 V9 M21,15 V21 H15 M9,21 H3 V15 M8,8 H16 V16 H8 Z" Stroke="{StaticResource SkyBrush}" />
+          </Viewbox>
+        </Button>
+      </StackPanel>
+    </Border>
+    <Border x:Name="RibbonDock" DockPanel.Dock="Top" Background="{StaticResource RibbonBrush}" BorderBrush="{StaticResource RibbonLineBrush}" BorderThickness="0,0,0,1">
+      <TabControl x:Name="MainRibbonTabControl" Height="135" Padding="0" BorderThickness="0" ItemContainerStyle="{StaticResource RibbonTab}" Background="{StaticResource RibbonBrush}">
+        <TabControl.Template>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel KeyboardNavigation.TabNavigation="Local">
+              <Border DockPanel.Dock="Top" Background="{StaticResource TitleBrush}" Padding="9,2,9,0">
+                <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="0" />
+              </Border>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
             </DockPanel>
-        </Border>
-
-        <!-- 4. Bottom Command Prompt (AutoCAD-style Command Line + Keyword Chips) -->
-        <Border x:Name="CommandDock" DockPanel.Dock="Bottom" Background="#111317" BorderBrush="#2E3440" BorderThickness="0,1,0,0" Height="115">
-            <DockPanel>
-                <Border DockPanel.Dock="Top" Background="#1D2026" Height="22" Padding="8,2">
-                    <TextBlock Text="Command Line" Foreground="#B0BAC9" FontSize="11" FontWeight="SemiBold" />
-                </Border>
-                <Border DockPanel.Dock="Bottom" Background="#16191F" Padding="8,4" BorderBrush="#262B36" BorderThickness="0,1,0,0">
-                    <DockPanel>
-                        <TextBlock x:Name="CommandPromptLabel" Text="Type a command: " Foreground="#4FC1FF"
-                                   FontFamily="Consolas" VerticalAlignment="Center" FontWeight="Bold" />
-                        <StackPanel x:Name="CommandKeywordPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,6,0" />
-                        <TextBox x:Name="CommandInput" Background="#111317" Foreground="#E6EAF0" BorderThickness="0"
-                                 FontFamily="Consolas" FontSize="12" VerticalContentAlignment="Center"
-                                 PreviewKeyDown="OnCommandInputPreviewKeyDown" KeyDown="OnCommandInputKeyDown" />
-                    </DockPanel>
-                </Border>
-                <TextBox x:Name="ConsoleOutput" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
-                         Background="#111317" Foreground="#4ADE80" BorderThickness="0"
-                         FontFamily="Consolas" FontSize="12" Padding="8,4" TextWrapping="Wrap" />
-            </DockPanel>
-        </Border>
-
-        <!-- 5. Left Feature Tree (Model Hierarchy matching Python FeatureTreeWidget) -->
-        <Border x:Name="FeatureTreeDock" DockPanel.Dock="Left" Width="230" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="0,0,1,0">
-            <DockPanel>
-                <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
-                    <TextBlock Text="Feature Tree" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
-                </Border>
-                <Border DockPanel.Dock="Top" Background="#1B1E24" Padding="8,4" BorderBrush="#2A2E38" BorderThickness="0,0,0,1">
-                    <TextBlock x:Name="HierarchyHeader" Text="Model Hierarchy (0 parts)" Foreground="#A8B3C2" FontSize="11" />
-                </Border>
-                <ListView x:Name="PartListView" Background="#181A1F" Foreground="#E6EAF0" BorderThickness="0"
-                          SelectionChanged="OnPartListSelected">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="Object Name" Width="135" DisplayMemberBinding="{Binding DisplayName}" />
-                            <GridViewColumn Header="Type" Width="80" DisplayMemberBinding="{Binding Kind}" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </DockPanel>
-        </Border>
-
-        <!-- 6. Right Properties Palette (matching Python PropertiesPaletteSet) -->
-        <Border x:Name="PropertiesDock" DockPanel.Dock="Right" Width="245" Background="#181A1F" BorderBrush="#2E3440" BorderThickness="1,0,0,0">
-            <DockPanel>
-                <Border DockPanel.Dock="Top" Background="#20232A" Padding="8,5">
-                    <TextBlock Text="Properties" Foreground="#E6EAF0" FontWeight="SemiBold" FontSize="12" />
-                </Border>
-                <Border DockPanel.Dock="Top" Background="#1E222A" Padding="8,4">
-                    <TextBlock Text="PROPERTIES" Foreground="#9AA5B5" FontSize="11" FontWeight="Bold" />
-                </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="8,6">
-                        <TextBlock x:Name="PropSelectionTitle" Text="No selection" Foreground="#C8D0DC" Margin="0,0,0,8" FontWeight="SemiBold" />
-
-                        <Border Background="#22262F" Padding="6,3" Margin="0,2">
-                            <TextBlock Text="- General" Foreground="#B0BAC9" FontWeight="SemiBold" FontSize="11" />
-                        </Border>
-                        <Grid Margin="4,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="95" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="20" /><RowDefinition Height="20" /><RowDefinition Height="20" /><RowDefinition Height="20" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Color" Foreground="#9AA5B5" FontSize="11" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="■ ByLayer" Foreground="#E6EAF0" FontSize="11" />
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Layer" Foreground="#9AA5B5" FontSize="11" />
-                            <TextBlock x:Name="PropLayer" Grid.Row="1" Grid.Column="1" Text="3D_SOLIDS" Foreground="#E6EAF0" FontSize="11" />
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Linetype" Foreground="#9AA5B5" FontSize="11" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="ByLayer" Foreground="#E6EAF0" FontSize="11" />
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Lineweight" Foreground="#9AA5B5" FontSize="11" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" Text="ByLayer" Foreground="#E6EAF0" FontSize="11" />
-                        </Grid>
-
-                        <Border Background="#22262F" Padding="6,3" Margin="0,8,0,2">
-                            <TextBlock Text="- Geometry &amp; LOD" Foreground="#B0BAC9" FontWeight="SemiBold" FontSize="11" />
-                        </Border>
-                        <StackPanel Margin="4,4">
-                            <TextBlock x:Name="PropName" Text="Name: (none)" Foreground="#E6EAF0" FontSize="11" Margin="0,2" />
-                            <TextBlock x:Name="PropKind" Text="Type: -" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
-                            <TextBlock x:Name="PropTris" Text="Triangles: 0" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
-                            <TextBlock x:Name="PropEdges" Text="Edges: 0" Foreground="#C8D0DC" FontSize="11" Margin="0,2" />
-                            <TextBlock x:Name="PropLod" Text="LOD Stats: L0:0 L1:0 L2:0 L3:0" Foreground="#4FC1FF" FontSize="11" Margin="0,4,0,2" TextWrapping="Wrap" />
-                            <TextBlock x:Name="PropRender" Text="Bitmap Preview: 0 ms" Foreground="#7CE38B" FontSize="11" Margin="0,4,0,2" />
+          </ControlTemplate>
+        </TabControl.Template>
+        <TabItem Header="Home">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Draw" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="LINE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Line" ui:ToolHint.Detail="Draw a straight segment between two points. Command: LINE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,19 L19,5 M3,17 H7 V21 H3 Z M17,3 H21 V7 H17 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Line" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="PLINE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Polyline" ui:ToolHint.Detail="Draw connected segments as one object. Command: PLINE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,18 L8,5 L15,17 L21,8" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Polyline" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="CIRCLE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Circle" ui:ToolHint.Detail="Draw a circle from a center and radius. Command: CIRCLE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,4 A8,8 0 1,1 12,20 A8,8 0 1,1 12,4 M11,12 H13 M12,11 V13" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Circle" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ARC" Click="OnCommandButton"
+                              ui:ToolHint.Title="Arc" ui:ToolHint.Detail="Draw a circular arc. Command: ARC">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M4,18 A12,12 0 0,1 20,6" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Arc" />
                         </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="RECT" Click="OnCommandButton"
+                              ui:ToolHint.Title="Rectangle" ui:ToolHint.Detail="Draw a closed rectangle. Command: RECT">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M4,6 H20 V18 H4 Z" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Rectangle" />
+                        </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="HATCH" Click="OnCommandButton"
+                              ui:ToolHint.Title="Hatch" ui:ToolHint.Detail="Fill a closed boundary with a pattern. Command: HATCH">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M4,5 H20 V19 H4 Z M4,13 L12,5 M6,19 L20,5 M14,19 L20,13" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Hatch" />
+                        </StackPanel>
+                      </Button>
                     </StackPanel>
-                </ScrollViewer>
-            </DockPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Modify" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MOVE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Move" ui:ToolHint.Detail="Displace selected objects. Command: MOVE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M2,12 H22 M12,2 L9,5 M12,2 L15,5 M22,12 L19,9 M22,12 L19,15 M12,22 L9,19 M12,22 L15,19 M2,12 L5,9 M2,12 L5,15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Move" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="COPY" Click="OnCommandButton"
+                            ui:ToolHint.Title="Copy" ui:ToolHint.Detail="Place a copy of selected objects. Command: COPY">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M8,8 H19 V19 H8 Z M5,16 H4 V4 H16 V5" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Copy" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="OFFSET" Click="OnCommandButton"
+                            ui:ToolHint.Title="Offset" ui:ToolHint.Detail="Create a parallel curve at a specified distance. Command: OFFSET">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,16 L16,4 M8,20 L20,8" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Offset" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="TRIM" Click="OnCommandButton"
+                            ui:ToolHint.Title="Trim" ui:ToolHint.Detail="Remove parts of objects at a cutting boundary. Command: TRIM">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 L10,12 M14,8 L19,3 M4,6 L18,20 M10,7 L13,4 M15,12 L20,7" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Trim" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="FILLET" Click="OnCommandButton"
+                            ui:ToolHint.Title="Fillet" ui:ToolHint.Detail="Round the corner between two objects. Command: FILLET">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 A6,6 0 0,1 10,4 H20" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Fillet" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ROTATE" Click="OnCommandButton"
+                              ui:ToolHint.Title="Rotate" ui:ToolHint.Detail="Turn selected objects about a base point. Command: ROTATE">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M20,11 A8,8 0 1,0 18,17 M20,4 V11 H13" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Rotate" />
+                        </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="EXTEND" Click="OnCommandButton"
+                              ui:ToolHint.Title="Extend" ui:ToolHint.Detail="Lengthen an object to a boundary. Command: EXTEND">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M4,12 H15 M19,4 V20 M12,9 L15,12 L12,15" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Extend" />
+                        </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource RibbonToolSmallBtn}" Tag="ARRAY" Click="OnCommandButton"
+                              ui:ToolHint.Title="Array" ui:ToolHint.Detail="Repeat objects in a rectangular pattern. Command: ARRAY">
+                        <StackPanel Orientation="Horizontal">
+                          <Viewbox Width="15" Height="15" Margin="0,0,5,0">
+                            <Path Style="{StaticResource ToolIcon}" Data="M3,4 H8 V9 H3 Z M10,4 H15 V9 H10 Z M17,4 H21 V9 H17 Z M3,13 H8 V18 H3 Z M10,13 H15 V18 H10 Z" />
+                          </Viewbox>
+                          <TextBlock VerticalAlignment="Center" Text="Array" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Layers" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="LAYER" Click="OnCommandButton"
+                            ui:ToolHint.Title="Layer Properties" ui:ToolHint.Detail="Manage drawing layers and the active layer. Command: LAYER">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,3 L2,8 L12,13 L22,8 Z M2,12 L12,17 L22,12 M2,16 L12,21 L22,16" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Layer Properties" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="7,0,3,0">
+                      <TextBlock Text="Active layer" FontSize="11" Foreground="{StaticResource RibbonMutedBrush}" Margin="0,0,0,4" />
+                      <ComboBox x:Name="LayerRibbonCombo" Style="{StaticResource RibbonCombo}" Width="130" SelectedIndex="0" SelectionChanged="OnRibbonLayerChanged" ui:ToolHint.Title="Active Layer" ui:ToolHint.Detail="Choose the layer for new objects.">
+                        <ComboBoxItem Content="0" />
+                        <ComboBoxItem Content="3D_SOLIDS" />
+                        <ComboBoxItem Content="CUT_OUTER" />
+                        <ComboBoxItem Content="DIMENSIONS" />
+                        <ComboBoxItem Content="ANNOTATIONS" />
+                      </ComboBox>
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Annotate" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMLINEAR" Click="OnCommandButton"
+                            ui:ToolHint.Title="Linear Dimension" ui:ToolHint.Detail="Place a horizontal or vertical dimension. Command: DIMLINEAR">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 V5 M20,18 V5 M4,11 H20 M7,8 L4,11 L7,14 M17,8 L20,11 L17,14" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Linear Dim." />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MTEXT" Click="OnCommandButton"
+                            ui:ToolHint.Title="Multiline Text" ui:ToolHint.Detail="Place a multiline annotation. Command: MTEXT">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,5 H19 M12,5 V19 M9,19 H15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Multiline Text" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Draw">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Curves and Profiles" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="LINE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Line" ui:ToolHint.Detail="Draw a straight segment between two points. Command: LINE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,19 L19,5 M3,17 H7 V21 H3 Z M17,3 H21 V7 H17 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Line" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="PLINE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Polyline" ui:ToolHint.Detail="Draw connected segments as one object. Command: PLINE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,18 L8,5 L15,17 L21,8" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Polyline" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="CIRCLE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Circle" ui:ToolHint.Detail="Draw a circle from a center and radius. Command: CIRCLE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,4 A8,8 0 1,1 12,20 A8,8 0 1,1 12,4 M11,12 H13 M12,11 V13" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Circle" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ARC" Click="OnCommandButton"
+                            ui:ToolHint.Title="Arc" ui:ToolHint.Detail="Draw a circular arc. Command: ARC">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 A12,12 0 0,1 20,6" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Arc" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="RECT" Click="OnCommandButton"
+                            ui:ToolHint.Title="Rectangle" ui:ToolHint.Detail="Draw a closed rectangle. Command: RECT">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,6 H20 V18 H4 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Rectangle" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="POLYGON" Click="OnCommandButton"
+                            ui:ToolHint.Title="Polygon" ui:ToolHint.Detail="Draw a regular closed polygon. Command: POLYGON">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,3 L20,8 L17,18 H7 L4,8 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Polygon" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ELLIPSE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Ellipse" ui:ToolHint.Detail="Draw an ellipse. Command: ELLIPSE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,12 A9,5 0 1,1 21,12 A9,5 0 1,1 3,12 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Ellipse" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="HATCH" Click="OnCommandButton"
+                            ui:ToolHint.Title="Hatch" ui:ToolHint.Detail="Fill a closed boundary with a pattern. Command: HATCH">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,5 H20 V19 H4 Z M4,13 L12,5 M6,19 L20,5 M14,19 L20,13" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Hatch" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Solid Primitives" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="BOX" Click="OnCommandButton"
+                            ui:ToolHint.Title="Box" ui:ToolHint.Detail="Create a box from a base and height. Command: BOX">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Box" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="CYLINDER" Click="OnCommandButton"
+                            ui:ToolHint.Title="Cylinder" ui:ToolHint.Detail="Create a cylindrical solid. Command: CYLINDER">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,6 A8,3 0 1,1 20,6 A8,3 0 1,1 4,6 M4,6 V18 A8,3 0 0,0 20,18 V6" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Cylinder" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="SPHERE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Sphere" ui:ToolHint.Detail="Create a spherical solid. Command: SPHERE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,3 A9,9 0 1,1 12,21 A9,9 0 1,1 12,3 M12,3 C6,6 6,18 12,21 M12,3 C18,6 18,18 12,21 M3,12 Q12,17 21,12" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Sphere" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Modify">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Transform" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MOVE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Move" ui:ToolHint.Detail="Displace selected objects. Command: MOVE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M2,12 H22 M12,2 L9,5 M12,2 L15,5 M22,12 L19,9 M22,12 L19,15 M12,22 L9,19 M12,22 L15,19 M2,12 L5,9 M2,12 L5,15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Move" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="COPY" Click="OnCommandButton"
+                            ui:ToolHint.Title="Copy" ui:ToolHint.Detail="Place a copy of selected objects. Command: COPY">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M8,8 H19 V19 H8 Z M5,16 H4 V4 H16 V5" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Copy" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ROTATE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Rotate" ui:ToolHint.Detail="Turn selected objects about a base point. Command: ROTATE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M20,11 A8,8 0 1,0 18,17 M20,4 V11 H13" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Rotate" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="SCALE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Scale" ui:ToolHint.Detail="Resize selected objects about a base point. Command: SCALE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,12 H12 V20 H4 Z M4,4 H20 V20" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Scale" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MIRROR" Click="OnCommandButton"
+                            ui:ToolHint.Title="Mirror" ui:ToolHint.Detail="Reflect objects across a line. Command: MIRROR">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,2 V22 M9,5 L4,8 V16 L9,19 Z M15,5 L20,8 V16 L15,19 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Mirror" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ARRAY" Click="OnCommandButton"
+                            ui:ToolHint.Title="Array" ui:ToolHint.Detail="Repeat objects in a rectangular pattern. Command: ARRAY">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,4 H8 V9 H3 Z M10,4 H15 V9 H10 Z M17,4 H21 V9 H17 Z M3,13 H8 V18 H3 Z M10,13 H15 V18 H10 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Array" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Edit Geometry" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="TRIM" Click="OnCommandButton"
+                            ui:ToolHint.Title="Trim" ui:ToolHint.Detail="Remove parts of objects at a cutting boundary. Command: TRIM">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 L10,12 M14,8 L19,3 M4,6 L18,20 M10,7 L13,4 M15,12 L20,7" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Trim" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="EXTEND" Click="OnCommandButton"
+                            ui:ToolHint.Title="Extend" ui:ToolHint.Detail="Lengthen an object to a boundary. Command: EXTEND">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,12 H15 M19,4 V20 M12,9 L15,12 L12,15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Extend" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="OFFSET" Click="OnCommandButton"
+                            ui:ToolHint.Title="Offset" ui:ToolHint.Detail="Create a parallel curve at a specified distance. Command: OFFSET">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,16 L16,4 M8,20 L20,8" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Offset" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="FILLET" Click="OnCommandButton"
+                            ui:ToolHint.Title="Fillet" ui:ToolHint.Detail="Round the corner between two objects. Command: FILLET">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 A6,6 0 0,1 10,4 H20" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Fillet" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="CHAMFER" Click="OnCommandButton"
+                            ui:ToolHint.Title="Chamfer" ui:ToolHint.Detail="Bevel the corner between two objects. Command: CHAMFER">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 V10 L10,4 H20" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Chamfer" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="EXPLODE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Explode" ui:ToolHint.Detail="Separate a compound object into its components. Command: EXPLODE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,3 V7 M12,17 V21 M3,12 H7 M17,12 H21 M6,6 L9,9 M15,15 L18,18 M18,6 L15,9 M9,15 L6,18" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Explode" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ERASE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Erase" ui:ToolHint.Detail="Remove selected objects. Command: ERASE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,7 H19 M9,7 V4 H15 V7 M7,7 L8,20 H16 L17,7" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Erase" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Object Properties" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MATCHPROP" Click="OnCommandButton"
+                            ui:ToolHint.Title="Match Properties" ui:ToolHint.Detail="Copy properties from one object to another. Command: MATCHPROP">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 L10,12 L17,5 L20,8 L13,15 L7,21 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Match Properties" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Annotate">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Text" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="MTEXT" Click="OnCommandButton"
+                            ui:ToolHint.Title="Multiline Text" ui:ToolHint.Detail="Place a multiline annotation. Command: MTEXT">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,5 H19 M12,5 V19 M9,19 H15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Multiline Text" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Dimensions" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMLINEAR" Click="OnCommandButton"
+                            ui:ToolHint.Title="Linear Dimension" ui:ToolHint.Detail="Place a horizontal or vertical dimension. Command: DIMLINEAR">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M4,18 V5 M20,18 V5 M4,11 H20 M7,8 L4,11 L7,14 M17,8 L20,11 L17,14" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Linear" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMALIGNED" Click="OnCommandButton"
+                            ui:ToolHint.Title="Aligned Dimension" ui:ToolHint.Detail="Place a dimension along the measured points. Command: DIMALIGNED">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,12 L12,21 M12,3 L21,12 M6,15 L15,6 M7,11 L6,15 L10,14 M11,7 L15,6 L14,10" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Aligned" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="DIMSTYLE" Click="OnCommandButton"
+                            ui:ToolHint.Title="Dimension Style" ui:ToolHint.Detail="Change the current dimension style. Command: DIMSTYLE">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,9 A3,3 0 1,1 11.99,9 Z M12,3 V5 M12,19 V21 M3,12 H5 M19,12 H21" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Dimension Style" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="View">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Navigate" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="ZOOM" Click="OnCommandButton"
+                            ui:ToolHint.Title="Zoom" ui:ToolHint.Detail="Change the viewport magnification. Command: ZOOM">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M10,4 A6,6 0 1,1 10,16 A6,6 0 1,1 10,4 M14,14 L21,21" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Zoom" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="PAN" Click="OnCommandButton"
+                            ui:ToolHint.Title="Pan" ui:ToolHint.Detail="Move the view across the drawing. Command: PAN">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M12,3 V21 M3,12 H21 M9,6 L12,3 L15,6 M9,18 L12,21 L15,18 M6,9 L3,12 L6,15 M18,9 L21,12 L18,15" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Pan" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Click="OnRegen"
+                            ui:ToolHint.Title="Regenerate Preview" ui:ToolHint.Detail="Refresh the layout preview.">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M20,11 A8,8 0 1,0 18,18 M20,4 V11 H13 M12,8 V12 L15,14" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Regenerate" />
+                      </StackPanel>
+                    </Button>
+                    <UniformGrid Columns="2" Rows="2" Margin="4,6">
+                      <Button Style="{StaticResource RibbonBtn}" Content="Isometric" ui:ToolHint.Title="Isometric View" Click="OnViewIso" />
+                      <Button Style="{StaticResource RibbonBtn}" Content="Top" ui:ToolHint.Title="Top View" Click="OnViewTop" />
+                      <Button Style="{StaticResource RibbonBtn}" Content="Front" ui:ToolHint.Title="Front View" Click="OnViewFront" />
+                      <Button Style="{StaticResource RibbonBtn}" Content="Right" ui:ToolHint.Title="Right View" Click="OnViewRight" />
+                    </UniformGrid>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Viewport" />
+                  <StackPanel Orientation="Horizontal">
+                    <StackPanel VerticalAlignment="Center" Margin="2,0,8,0">
+                      <ComboBox x:Name="VisualStyleCombo" Style="{StaticResource RibbonCombo}" Width="136" Margin="0,0,0,6" SelectedIndex="5" SelectionChanged="OnVisualStyleChanged" ui:ToolHint.Title="Visual Style" ui:ToolHint.Detail="Choose how model surfaces and edges are drawn.">
+                        <ComboBoxItem Content="2D Wireframe" />
+                        <ComboBoxItem Content="Wireframe" />
+                        <ComboBoxItem Content="Hidden" />
+                        <ComboBoxItem Content="Conceptual" />
+                        <ComboBoxItem Content="Shaded" />
+                        <ComboBoxItem Content="Shaded with Edges" />
+                        <ComboBoxItem Content="Shades of Gray" />
+                        <ComboBoxItem Content="Sketchy" />
+                        <ComboBoxItem Content="X-Ray" />
+                        <ComboBoxItem Content="Realistic" />
+                      </ComboBox>
+                      <ComboBox x:Name="VportsCombo" Style="{StaticResource RibbonCombo}" Width="136" SelectedIndex="0" SelectionChanged="OnVportsChanged" ui:ToolHint.Title="Viewport Layout" ui:ToolHint.Detail="Choose the model space viewport arrangement.">
+                        <ComboBoxItem Content="Single" />
+                        <ComboBoxItem Content="2 Vertical" />
+                        <ComboBoxItem Content="2 Horizontal" />
+                        <ComboBoxItem Content="4 Equal" />
+                      </ComboBox>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                      <ToggleButton x:Name="RibbonLodBtn" Style="{StaticResource StatusToggle}" Content="Auto LOD" ui:ToolHint.Title="Automatic Level of Detail" IsChecked="True" Checked="OnLodChanged" Unchecked="OnLodChanged" />
+                      <ToggleButton x:Name="RibbonLodColorBtn" Style="{StaticResource StatusToggle}" Content="LOD colors" ui:ToolHint.Title="Level of Detail Colors" ui:ToolHint.Detail="Show viewport detail tiers using diagnostic colors." Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource RibbonPanelBorder}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource RibbonPanelCaption}" Text="Panels and Selection" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource RibbonToolBtn}" Click="OnToggleDrawingObjects"
+                            ui:ToolHint.Title="Drawing Objects" ui:ToolHint.Detail="Show or hide the Drawing Objects panel. Shortcut: Ctrl+2.">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,3 H10 V8 H5 Z M14,10 H20 V14 H14 Z M14,17 H20 V21 H14 Z M7,8 V19 H14 M7,12 H14" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Drawing Objects" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="PROPERTIES" Click="OnCommandButton"
+                            ui:ToolHint.Title="Properties" ui:ToolHint.Detail="Show or hide the Properties panel. Shortcut: Ctrl+1. Command: PROPERTIES">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M5,4 H19 V20 H5 Z M8,8 H10 M13,8 H16 M8,12 H10 M13,12 H16 M8,16 H10 M13,16 H16" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Properties" />
+                      </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource RibbonToolBtn}" Tag="QSELECT" Click="OnCommandButton"
+                            ui:ToolHint.Title="Quick Select" ui:ToolHint.Detail="Select objects by their type or layer. Command: QSELECT">
+                      <StackPanel>
+                        <Path Style="{StaticResource ToolIcon}" Data="M3,4 H21 L15,12 V20 L9,17 V12 Z" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Quick Select" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </Border>
+    <!-- 3. Bottom Drafting Status Bar -->
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource DockBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,1,0,0" Height="32">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,2">
+          <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggle}" Content="GRID F7" ui:ToolHint.Title="Grid" ui:ToolHint.Detail="Show the drawing grid. Shortcut: F7." IsChecked="True" Checked="OnGridChanged" Unchecked="OnGridChanged" />
+          <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggle}" Content="SNAP F9" ui:ToolHint.Title="Grid Snap" ui:ToolHint.Detail="Snap the cursor to grid increments. Shortcut: F9." />
+          <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggle}" Content="ORTHO F8" ui:ToolHint.Title="Ortho Mode" ui:ToolHint.Detail="Constrain drawing directions to horizontal and vertical. Shortcut: F8." />
+          <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggle}" Content="POLAR" ui:ToolHint.Title="Polar Tracking" />
+          <ToggleButton x:Name="BtnOsnap" Style="{StaticResource StatusToggle}" Content="OSNAP F3" ui:ToolHint.Title="Object Snap" ui:ToolHint.Detail="Snap to points on existing objects. Shortcut: F3." IsChecked="True" />
+          <ToggleButton x:Name="BtnOsnap3D" Style="{StaticResource StatusToggle}" Content="3DOSNAP F4" ui:ToolHint.Title="3D Object Snap" ui:ToolHint.Detail="Snap to points in 3D geometry. Shortcut: F4." IsChecked="True" />
+          <ToggleButton x:Name="BtnDucs" Style="{StaticResource StatusToggle}" Content="DUCS" ui:ToolHint.Title="Dynamic UCS" IsChecked="True" />
+          <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggle}" Content="DYN" ui:ToolHint.Title="Dynamic Input" IsChecked="True" />
+          <ToggleButton x:Name="BtnLod" Style="{StaticResource StatusToggle}" Content="AUTO LOD" ui:ToolHint.Title="Automatic Level of Detail" ui:ToolHint.Detail="Adjust viewport detail automatically." IsChecked="True" Checked="OnLodChanged" Unchecked="OnLodChanged" />
+          <ToggleButton x:Name="BtnLodColors" Style="{StaticResource StatusToggle}" Content="LOD COLOR" ui:ToolHint.Title="Level of Detail Colors" ui:ToolHint.Detail="Show diagnostic colors for viewport detail levels." IsChecked="False" Checked="OnLodColorChanged" Unchecked="OnLodColorChanged" />
+          <ToggleButton x:Name="BtnCleanScreen" Style="{StaticResource StatusToggle}" Content="CLEAN" ui:ToolHint.Title="Clean Screen" ui:ToolHint.Detail="Hide the ribbon and panels for a larger drawing area. Shortcut: Ctrl+0." Checked="OnCleanScreenChanged" Unchecked="OnCleanScreenChanged" />
+        </StackPanel>
+        <TextBlock x:Name="StatusText" Text="0 objects · Millimeters" Foreground="{StaticResource DarkMutedBrush}" VerticalAlignment="Center" Margin="10,0" FontSize="11" />
+      </DockPanel>
+    </Border>
+    <!-- Command history and input -->
+    <Border x:Name="CommandDock" DockPanel.Dock="Bottom" Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,1,0,0" Height="111">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource DockHeaderBrush}" Height="24" Padding="10,3">
+          <TextBlock Text="Command History" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" FontWeight="SemiBold" />
         </Border>
-
-        <!-- 7. Center Drawing Tabs + Model/Layout1/Layout2 Space Tabs -->
-        <DockPanel>
-            <!-- Top Drawing Tabs Bar -->
-            <Border DockPanel.Dock="Top" Background="#16181D" BorderBrush="#2B3038" BorderThickness="0,0,0,1" Height="28">
-                <StackPanel Orientation="Horizontal" Margin="6,2">
-                    <StackPanel x:Name="DrawingTabsPanel" Orientation="Horizontal" />
-                    <Button Style="{StaticResource HudPillBtn}" Content="+" ToolTip="New Drawing" Click="OnNewDrawingTab" Margin="4,0,0,0" />
-                </StackPanel>
-            </Border>
-
-            <!-- Space Tabs (Model | Layout1 | Layout2) -->
-            <TabControl x:Name="WorkspaceTabs" TabStripPlacement="Bottom" Background="#16181D" BorderBrush="#2E3440" SelectionChanged="OnWorkspaceTabChanged">
-                <TabItem x:Name="ModelTab" Header="■ Model">
-                    <Grid>
-                        <Grid.ContextMenu>
-                            <ContextMenu Background="#1F2228" Foreground="#E6EAF0" BorderBrush="#3A404D">
-                                <MenuItem Header="Repeat Last Command" Tag="REPEAT" Click="OnCommandButton" />
-                                <Separator />
-                                <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
-                                <MenuItem Header="Named Views..." Tag="VIEW" Click="OnCommandButton" />
-                                <Separator />
-                                <MenuItem Header="Quick Select..." Tag="QSELECT" Click="OnCommandButton" />
-                                <MenuItem Header="Select All" Tag="SELECTALL" Click="OnCommandButton" />
-                                <MenuItem Header="Isolate Selected" Tag="ISOLATEOBJECTS" Click="OnCommandButton" />
-                                <MenuItem Header="Hide Selected" Tag="HIDEOBJECTS" Click="OnCommandButton" />
-                                <MenuItem Header="Unisolate All" Tag="UNISOLATEOBJECTS" Click="OnCommandButton" />
-                                <Separator />
-                                <MenuItem Header="Erase Selected" Click="OnUndo" />
-                                <MenuItem Header="Display Settings..." Tag="OPTIONS" Click="OnCommandButton" />
-                            </ContextMenu>
-                        </Grid.ContextMenu>
-                        <local:ViewportContainerControl x:Name="GsViewportContainer" Margin="0" />
-
-                        <!-- Loading Overlay Popup when opening / saving heavy files -->
-                        <Popup x:Name="LoadingPopup" AllowsTransparency="True" Placement="Center"
-                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
-                            <Border Background="#E61A1E24" BorderBrush="#007ACC" BorderThickness="1.5" CornerRadius="8" Padding="24,18">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <Grid Width="48" Height="48" Margin="0,0,0,10" HorizontalAlignment="Center">
-                                        <Ellipse Stroke="#2A3340" StrokeThickness="4" />
-                                        <Ellipse Stroke="#0098FF" StrokeThickness="4" StrokeDashArray="8 4" RenderTransformOrigin="0.5,0.5">
-                                            <Ellipse.RenderTransform>
-                                                <RotateTransform x:Name="LoadingSpinnerRotate" Angle="0" />
-                                            </Ellipse.RenderTransform>
-                                            <Ellipse.Triggers>
-                                                <EventTrigger RoutedEvent="Loaded">
-                                                    <BeginStoryboard>
-                                                        <Storyboard RepeatBehavior="Forever">
-                                                            <DoubleAnimation Storyboard.TargetName="LoadingSpinnerRotate"
-                                                                             Storyboard.TargetProperty="Angle"
-                                                                             From="0" To="360" Duration="0:0:1.1" />
-                                                        </Storyboard>
-                                                    </BeginStoryboard>
-                                                </EventTrigger>
-                                            </Ellipse.Triggers>
-                                        </Ellipse>
-                                        <TextBlock Text="A" Foreground="#D92B2B" FontWeight="Bold" FontSize="18"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Grid>
-                                    <TextBlock x:Name="LoadingStatusText" Text="Loading..." Foreground="#E6EAF0"
-                                               FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-
-                        <!-- Top-Left In-Canvas Viewport Controls: [-][SE Isometric][Shaded with Edges] -->
-                        <Popup x:Name="HudControlsPopup" AllowsTransparency="True" Placement="Relative"
-                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
-                            <StackPanel Orientation="Horizontal" Background="#66181E26">
-                                <Button x:Name="HudCfgBtn" Style="{StaticResource HudPillBtn}" Content="[-]" Background="Transparent" BorderThickness="0" Padding="4,2" Margin="0" Foreground="#D0D8E4" Click="OnHudCycleVports" />
-                                <Button x:Name="HudViewBtn" Style="{StaticResource HudPillBtn}" Content="[SE Isometric]" Background="Transparent" BorderThickness="0" Padding="4,2" Margin="0" Foreground="#D0D8E4" Click="OnHudCycleView" />
-                                <Button x:Name="HudStyleBtn" Style="{StaticResource HudPillBtn}" Content="[Shaded with Edges]" Background="Transparent" BorderThickness="0" Padding="4,2" Margin="0" Foreground="#D0D8E4" Click="OnHudCycleStyle" />
-                            </StackPanel>
-                        </Popup>
-
-                        <!-- Top-Right Floating 3D ViewCube (8-dir Compass + WCS) -->
-                        <Popup x:Name="ViewCubePopup" AllowsTransparency="True" Placement="Relative"
-                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
-                            <local:ViewCubeControl x:Name="ViewCube" />
-                        </Popup>
-
-                        <!-- Right-Edge Vertical Navigation Bar (AutoCAD style below ViewCube) -->
-                        <Popup x:Name="NavBarPopup" AllowsTransparency="True" Placement="Relative"
-                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
-                            <Border Background="#CC212730" BorderBrush="#66454E5C" BorderThickness="1" CornerRadius="3" Padding="2">
-                                <StackPanel Width="26">
-                                    <Button Style="{StaticResource RibbonBtn}" Content="⌂" ToolTip="Home View (SE Isometric)" Padding="2,4" Margin="0,1" Background="Transparent" BorderThickness="0" Click="OnViewIso" />
-                                    <Button Style="{StaticResource RibbonBtn}" Content="⊞" ToolTip="Zoom Extents (ZE)" Padding="2,4" Margin="0,1" Background="Transparent" BorderThickness="0" Click="OnZoomExtents" />
-                                    <Button Style="{StaticResource RibbonBtn}" Content="⟲" ToolTip="Zoom Previous" Tag="ZOOMPREV" Padding="2,4" Margin="0,1" Background="Transparent" BorderThickness="0" Click="OnCommandButton" />
-                                    <Button Style="{StaticResource RibbonBtn}" Content="⊤" ToolTip="Top View" Padding="2,4" Margin="0,1" Background="Transparent" BorderThickness="0" Click="OnViewTop" />
-                                    <Button Style="{StaticResource RibbonBtn}" Content="⊟" ToolTip="Cycle Viewports (VPORTS)" Padding="2,4" Margin="0,1" Background="Transparent" BorderThickness="0" Click="OnHudCycleVports" />
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-
-                        <!-- Dynamic Input & OSNAP Floating Tooltip (follows cursor inside viewport) -->
-                        <Popup x:Name="CursorHudPopup" AllowsTransparency="True" Placement="Relative"
-                               PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
-                            <StackPanel>
-                                <Border x:Name="SnapBadge" Background="#E61E6E3A" BorderBrush="#4ADE80" BorderThickness="1"
-                                        CornerRadius="3" Padding="6,2" Margin="0,0,0,4" Visibility="Collapsed">
-                                    <TextBlock x:Name="SnapBadgeText" Text="Endpoint (0.0, 0.0, 0.0)" Foreground="White" FontSize="11" FontWeight="Bold" />
-                                </Border>
-                                <Border x:Name="JigReadoutBadge" Background="Transparent" BorderThickness="0"
-                                        Margin="0,0,0,4" Visibility="Collapsed">
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
-                                            <Border x:Name="JigLengthBadge" Background="#EEFFFFFF" BorderBrush="#0078D7" BorderThickness="1.5"
-                                                    CornerRadius="2" Padding="5,1" Margin="0,0,4,0">
-                                                <TextBlock x:Name="JigLengthText" Text="0.0000" Foreground="#0F172A" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
-                                            </Border>
-                                            <Border x:Name="JigAngleBadge" Background="#CC3B4252" BorderBrush="#94A3B8" BorderThickness="1"
-                                                    CornerRadius="2" Padding="5,1">
-                                                <TextBlock x:Name="JigAngleText" Text="0°" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" />
-                                            </Border>
-                                        </StackPanel>
-                                        <Border Background="#CC3B4252" BorderBrush="#64748B" BorderThickness="1" CornerRadius="2" Padding="6,2">
-                                            <TextBlock x:Name="JigReadoutText" Text="Specify next point or [Tab: Angle]" Foreground="#F1F5F9" FontFamily="Segoe UI" FontSize="11" />
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-                                <Border Background="#DD16191F" BorderBrush="#3A404D" BorderThickness="1" CornerRadius="3" Padding="6,3">
-                                    <StackPanel>
-                                        <TextBlock x:Name="CoordXText" Text="X: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
-                                        <TextBlock x:Name="CoordYText" Text="Y: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
-                                        <TextBlock x:Name="CoordZText" Text="Z: 0.00" Foreground="#E6EAF0" FontFamily="Consolas" FontSize="11" />
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Popup>
-                    </Grid>
-                </TabItem>
-
-                <TabItem Header="Layout1">
-                    <Grid Background="#16181D" Margin="16">
-                        <Border Background="White" BorderBrush="#8892A0" BorderThickness="1" Padding="18">
-                            <DockPanel>
-                                <Border DockPanel.Dock="Bottom" BorderBrush="#191C23" BorderThickness="1.5" Height="56" Margin="0,10,0,0" Padding="8,4">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="2*" />
-                                            <ColumnDefinition Width="2*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="PROJECT: MYCAD STUDIO (C++ / CLI / C#)" Foreground="#191C23" FontWeight="Bold" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="DRAWING: LAYOUT1 - 2D BITMAP PREVIEW" Foreground="#191C23" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2" Text="SCALE: 1:1" Foreground="#191C23" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                    </Grid>
-                                </Border>
-                                <Border BorderBrush="#007ACC" BorderThickness="1.2">
-                                    <local:Preview2DBitmapControl x:Name="LayoutPreviewControl" />
-                                </Border>
-                            </DockPanel>
-                        </Border>
-                    </Grid>
-                </TabItem>
-            </TabControl>
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource ShellBrush}" Padding="8,4" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,1,0,0">
+          <DockPanel>
+            <TextBlock x:Name="CommandPromptLabel" Text="Command  " Foreground="{StaticResource SkyBrush}" FontFamily="Consolas" VerticalAlignment="Center" FontWeight="Bold" />
+            <StackPanel x:Name="CommandKeywordPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,6,0" />
+            <TextBox x:Name="CommandInput" Background="{StaticResource CanvasBrush}" Foreground="{StaticResource DarkTextBrush}" CaretBrush="{StaticResource SkyBrush}" Padding="6,3" BorderThickness="0" ui:ToolHint.Title="Command Input" ui:ToolHint.Detail="Enter a CAD command. Use Up and Down to recall recent commands." FontFamily="Consolas" FontSize="13" VerticalContentAlignment="Center" PreviewKeyDown="OnCommandInputPreviewKeyDown" KeyDown="OnCommandInputKeyDown" />
+          </DockPanel>
+        </Border>
+        <TextBox x:Name="ConsoleOutput" IsReadOnly="True" VerticalScrollBarVisibility="Auto" Background="{StaticResource CanvasBrush}" Foreground="{StaticResource SkyBrush}" BorderThickness="0" FontFamily="Consolas" FontSize="12" Padding="8,4" TextWrapping="Wrap" />
+      </DockPanel>
+    </Border>
+    <!-- Drawing object list -->
+    <Border x:Name="FeatureTreeDock" DockPanel.Dock="Left" Width="209" Background="{StaticResource DockBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource DockHeaderBrush}" Padding="8,5">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource HudPillBtn}" Content="×" Padding="4,0"
+                    ui:ToolHint.Title="Hide Drawing Objects" ui:ToolHint.Detail="Reopen from View or with Ctrl+2." Click="OnToggleDrawingObjects" />
+            <TextBlock Text="Drawing Objects" Style="{StaticResource DockTitle}" VerticalAlignment="Center" />
+          </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" Background="{StaticResource DockBrush}" Padding="8,4" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,0,0,1">
+          <TextBlock x:Name="HierarchyHeader" Text="0 objects" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" />
+        </Border>
+        <ListView x:Name="PartListView" Background="{StaticResource DockBrush}" Foreground="{StaticResource DarkTextBrush}" BorderThickness="0" ItemContainerStyle="{StaticResource DrawingObjectRow}" SelectionChanged="OnPartListSelected">
+          <ListView.View>
+            <GridView ColumnHeaderContainerStyle="{StaticResource DrawingObjectHeader}">
+              <GridViewColumn Header="Name" Width="121" DisplayMemberBinding="{Binding DisplayName}" />
+              <GridViewColumn Header="Type" Width="63" DisplayMemberBinding="{Binding Kind}" />
+            </GridView>
+          </ListView.View>
+        </ListView>
+      </DockPanel>
+    </Border>
+    <!-- Object inspector -->
+    <Border x:Name="PropertiesDock" DockPanel.Dock="Right" Width="231" Background="{StaticResource DockBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="1,0,0,0">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource DockHeaderBrush}" Padding="8,5">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource HudPillBtn}" Content="×" Padding="4,0"
+                    ui:ToolHint.Title="Hide Properties" ui:ToolHint.Detail="Reopen from View or with Ctrl+1." Tag="PROPERTIES" Click="OnCommandButton" />
+            <TextBlock Text="Properties" Style="{StaticResource DockTitle}" VerticalAlignment="Center" />
+          </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,6">
+            <TextBlock x:Name="PropSelectionTitle" Text="Select an object to inspect." TextWrapping="Wrap" Foreground="{StaticResource DarkTextBrush}" Margin="0,0,0,8" FontWeight="SemiBold" />
+            <StackPanel x:Name="PropertyDetails" Visibility="Collapsed">
+              <Border Background="{StaticResource DockHeaderBrush}" Padding="6,3" Margin="0,2">
+                <TextBlock Text="General" Foreground="{StaticResource DarkMutedBrush}" FontWeight="SemiBold" FontSize="11" />
+              </Border>
+              <Grid Margin="4,4">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="95" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="20" />
+                  <RowDefinition Height="20" />
+                  <RowDefinition Height="20" />
+                  <RowDefinition Height="20" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Color" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="By layer" Foreground="{StaticResource DarkTextBrush}" FontSize="11" />
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Layer" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" />
+                <TextBlock x:Name="PropLayer" Grid.Row="1" Grid.Column="1" Text="3D_SOLIDS" Foreground="{StaticResource DarkTextBrush}" FontSize="11" />
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Linetype" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="ByLayer" Foreground="{StaticResource DarkTextBrush}" FontSize="11" />
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Lineweight" Foreground="{StaticResource DarkMutedBrush}" FontSize="11" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="ByLayer" Foreground="{StaticResource DarkTextBrush}" FontSize="11" />
+              </Grid>
+              <Border Background="{StaticResource DockHeaderBrush}" Padding="6,3" Margin="0,8,0,2">
+                <TextBlock Text="Geometry &amp; Display" Foreground="{StaticResource DarkMutedBrush}" FontWeight="SemiBold" FontSize="11" />
+              </Border>
+              <StackPanel Margin="4,4">
+                <TextBlock x:Name="PropName" Text="Name: (none)" Foreground="{StaticResource DarkTextBrush}" FontSize="11" Margin="0,2" />
+                <TextBlock x:Name="PropKind" Text="Type: -" Foreground="{StaticResource DarkTextBrush}" FontSize="11" Margin="0,2" />
+                <TextBlock x:Name="PropTris" Text="Triangles: 0" Foreground="{StaticResource DarkTextBrush}" FontSize="11" Margin="0,2" />
+                <TextBlock x:Name="PropEdges" Text="Edges: 0" Foreground="{StaticResource DarkTextBrush}" FontSize="11" Margin="0,2" />
+                <TextBlock x:Name="PropLod" Text="LOD Stats: L0:0 L1:0 L2:0 L3:0" Foreground="{StaticResource SkyBrush}" FontSize="11" Margin="0,4,0,2" TextWrapping="Wrap" />
+                <TextBlock x:Name="PropRender" Text="Bitmap Preview: 0 ms" Foreground="#7CE38B" FontSize="11" Margin="0,4,0,2" />
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+    <!-- Drawing workspace -->
+    <DockPanel>
+      <!-- Top Drawing Tabs Bar -->
+      <Border DockPanel.Dock="Top" Background="{StaticResource ShellBrush}" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,0,0,1" Height="35">
+        <DockPanel Margin="6,3">
+          <Button DockPanel.Dock="Right" Style="{StaticResource HudPillBtn}" Content="+"
+                  ui:ToolHint.Title="New Drawing" ui:ToolHint.Detail="Ctrl+N" Click="OnNewDrawingTab" Margin="4,0,0,0" />
+          <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="OnDrawingTabsMouseWheel">
+            <StackPanel x:Name="DrawingTabsPanel" Orientation="Horizontal" />
+          </ScrollViewer>
         </DockPanel>
+      </Border>
+      <!-- Model and layout preview tabs -->
+      <TabControl x:Name="WorkspaceTabs" TabStripPlacement="Bottom" ItemContainerStyle="{StaticResource WorkspaceTab}" Background="{StaticResource ShellBrush}" SelectionChanged="OnWorkspaceTabChanged">
+        <TabControl.Template>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel Background="{TemplateBinding Background}">
+              <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="0,1,0,0" Padding="5,1,0,0">
+                <TabPanel IsItemsHost="True" />
+              </Border>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
+            </DockPanel>
+          </ControlTemplate>
+        </TabControl.Template>
+        <TabItem x:Name="ModelTab" Header="Model">
+          <Grid>
+            <Grid.ContextMenu>
+              <ContextMenu Background="#1F2228" Foreground="{StaticResource DarkTextBrush}" BorderBrush="{StaticResource DarkLineBrush}">
+                <MenuItem Header="Repeat Last Command" Tag="REPEAT" Click="OnCommandButton" />
+                <Separator />
+                <MenuItem Header="Zoom Extents" Click="OnZoomExtents" />
+                <MenuItem Header="Named Views..." Tag="VIEW" Click="OnCommandButton" />
+                <Separator />
+                <MenuItem Header="Quick Select..." Tag="QSELECT" Click="OnCommandButton" />
+                <MenuItem Header="Select All" Tag="SELECTALL" Click="OnCommandButton" />
+                <MenuItem Header="Isolate Selected" Tag="ISOLATEOBJECTS" Click="OnCommandButton" />
+                <MenuItem Header="Hide Selected" Tag="HIDEOBJECTS" Click="OnCommandButton" />
+                <MenuItem Header="Unisolate All" Tag="UNISOLATEOBJECTS" Click="OnCommandButton" />
+                <Separator />
+                <MenuItem Header="Erase Selected" Tag="ERASE" Click="OnCommandButton" />
+                <MenuItem Header="Display Settings..." Tag="OPTIONS" Click="OnCommandButton" />
+              </ContextMenu>
+            </Grid.ContextMenu>
+            <local:ViewportContainerControl x:Name="GsViewportContainer" Background="{StaticResource CanvasBrush}" Margin="0" />
+            <!-- Loading Overlay Popup when opening / saving heavy files -->
+            <Popup x:Name="LoadingPopup" AllowsTransparency="True" Placement="Center" PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+              <Border Background="#E61A1E24" BorderBrush="#007ACC" BorderThickness="1.5" CornerRadius="8" Padding="24,18">
+                <StackPanel HorizontalAlignment="Center">
+                  <Grid Width="48" Height="48" Margin="0,0,0,10" HorizontalAlignment="Center">
+                    <Ellipse Stroke="#2A3340" StrokeThickness="4" />
+                    <Ellipse Stroke="#0098FF" StrokeThickness="4" StrokeDashArray="8 4" RenderTransformOrigin="0.5,0.5">
+                      <Ellipse.RenderTransform>
+                        <RotateTransform x:Name="LoadingSpinnerRotate" Angle="0" />
+                      </Ellipse.RenderTransform>
+                      <Ellipse.Triggers>
+                        <EventTrigger RoutedEvent="Loaded">
+                          <BeginStoryboard>
+                            <Storyboard RepeatBehavior="Forever">
+                              <DoubleAnimation Storyboard.TargetName="LoadingSpinnerRotate" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:1.1" />
+                            </Storyboard>
+                          </BeginStoryboard>
+                        </EventTrigger>
+                      </Ellipse.Triggers>
+                    </Ellipse>
+                    <Path Style="{StaticResource ToolIcon}" Stroke="{StaticResource SkyBrush}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" VerticalAlignment="Center" />
+                  </Grid>
+                  <TextBlock x:Name="LoadingStatusText" Text="Loading..." Foreground="{StaticResource DarkTextBrush}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                </StackPanel>
+              </Border>
+            </Popup>
+            <!-- Top-Left In-Canvas Viewport Controls: [-][SE Isometric][Shaded with Edges] -->
+            <Popup x:Name="HudControlsPopup" AllowsTransparency="True" Placement="Relative" PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+              <StackPanel Orientation="Horizontal" Background="#E6203B59">
+                <Button x:Name="HudCfgBtn" Style="{StaticResource HudPillBtn}" Content="Layout"
+                        ui:ToolHint.Title="Viewport Layout" ui:ToolHint.Detail="Cycle the viewport arrangement." Padding="7,4" Margin="1" Click="OnHudCycleVports" />
+                <Button x:Name="HudViewBtn" Style="{StaticResource HudPillBtn}" Content="SE Isometric"
+                        ui:ToolHint.Title="View Orientation" ui:ToolHint.Detail="Cycle the standard model views." Padding="7,4" Margin="1" Click="OnHudCycleView" />
+                <Button x:Name="HudStyleBtn" Style="{StaticResource HudPillBtn}" Content="Shaded with Edges"
+                        ui:ToolHint.Title="Visual Style" ui:ToolHint.Detail="Cycle the viewport display style." Padding="7,4" Margin="1" Click="OnHudCycleStyle" />
+              </StackPanel>
+            </Popup>
+            <!-- Top-Right Floating 3D ViewCube (8-dir Compass + WCS) -->
+            <Popup x:Name="ViewCubePopup" AllowsTransparency="True" Placement="Relative" PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+              <local:ViewCubeControl x:Name="ViewCube" />
+            </Popup>
+            <!-- Viewport navigation -->
+            <Popup x:Name="NavBarPopup" AllowsTransparency="True" Placement="Relative" PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+              <Border Background="#EE192D46" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="1" CornerRadius="4" Padding="2">
+                <StackPanel>
+                  <Button Style="{StaticResource QuickButton}" Click="OnViewIso"
+                          ui:ToolHint.Title="Isometric View" ui:ToolHint.Detail="Set the viewport to southeast isometric.">
+                    <Viewbox Width="18" Height="18">
+                      <Path Style="{StaticResource ToolIcon}" Data="M12,2 L21,7 V17 L12,22 L3,17 V7 Z M3,7 L12,12 L21,7 M12,12 V22" Stroke="{StaticResource SkyBrush}" />
+                    </Viewbox>
+                  </Button>
+                  <Button Style="{StaticResource QuickButton}" Click="OnZoomExtents"
+                          ui:ToolHint.Title="Zoom Extents" ui:ToolHint.Detail="Fit the drawing in the active viewport.">
+                    <Viewbox Width="18" Height="18">
+                      <Path Style="{StaticResource ToolIcon}" Data="M3,9 V3 H9 M15,3 H21 V9 M21,15 V21 H15 M9,21 H3 V15 M8,8 H16 V16 H8 Z" Stroke="{StaticResource SkyBrush}" />
+                    </Viewbox>
+                  </Button>
+                  <Button Style="{StaticResource QuickButton}" Tag="ZOOMPREV" Click="OnCommandButton"
+                          ui:ToolHint.Title="Previous View" ui:ToolHint.Detail="Restore the previous viewport view. Command: ZOOMPREV">
+                    <Viewbox Width="18" Height="18">
+                      <Path Style="{StaticResource ToolIcon}" Data="M8,6 L4,10 L8,14 M4,10 H13 A5,5 0 0,1 13,20" Stroke="{StaticResource SkyBrush}" />
+                    </Viewbox>
+                  </Button>
+                  <Button Style="{StaticResource QuickButton}" Click="OnViewTop"
+                          ui:ToolHint.Title="Top View" ui:ToolHint.Detail="Look down on the XY plane.">
+                    <Viewbox Width="18" Height="18">
+                      <Path Style="{StaticResource ToolIcon}" Data="M4,4 H20 V20 H4 Z M4,8 H20 M4,16 H20" Stroke="{StaticResource SkyBrush}" />
+                    </Viewbox>
+                  </Button>
+                  <Button Style="{StaticResource QuickButton}" Click="OnHudCycleVports"
+                          ui:ToolHint.Title="Viewport Layout" ui:ToolHint.Detail="Cycle through available viewport layouts.">
+                    <Viewbox Width="18" Height="18">
+                      <Path Style="{StaticResource ToolIcon}" Data="M3,4 H21 V20 H3 Z M12,4 V20" Stroke="{StaticResource SkyBrush}" />
+                    </Viewbox>
+                  </Button>
+                </StackPanel>
+              </Border>
+            </Popup>
+            <!-- Dynamic Input & OSNAP Floating Tooltip (follows cursor inside viewport) -->
+            <Popup x:Name="CursorHudPopup" AllowsTransparency="True" Placement="Relative" PlacementTarget="{Binding ElementName=GsViewportContainer}" IsOpen="False" StaysOpen="True">
+              <StackPanel>
+                <Border x:Name="SnapBadge" Background="#E61E6E3A" BorderBrush="{StaticResource SkyBrush}" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,0,4" Visibility="Collapsed">
+                  <TextBlock x:Name="SnapBadgeText" Text="Endpoint (0.0, 0.0, 0.0)" Foreground="White" FontSize="11" FontWeight="Bold" />
+                </Border>
+                <Border x:Name="JigReadoutBadge" Background="Transparent" BorderThickness="0" Margin="0,0,0,4" Visibility="Collapsed">
+                  <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                      <Border x:Name="JigLengthBadge" Background="#EEFFFFFF" BorderBrush="#0078D7" BorderThickness="1.5" CornerRadius="2" Padding="5,1" Margin="0,0,4,0">
+                        <TextBlock x:Name="JigLengthText" Text="0.0000" Foreground="#0F172A" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
+                      </Border>
+                      <Border x:Name="JigAngleBadge" Background="#CC3B4252" BorderBrush="#94A3B8" BorderThickness="1" CornerRadius="2" Padding="5,1">
+                        <TextBlock x:Name="JigAngleText" Text="0°" Foreground="#F8FAFC" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" />
+                      </Border>
+                    </StackPanel>
+                    <Border Background="#CC3B4252" BorderBrush="#64748B" BorderThickness="1" CornerRadius="2" Padding="6,2">
+                      <TextBlock x:Name="JigReadoutText" Text="Specify next point or [Tab: Angle]" Foreground="#F1F5F9" FontFamily="Segoe UI" FontSize="11" />
+                    </Border>
+                  </StackPanel>
+                </Border>
+                <Border Background="#DD16191F" BorderBrush="{StaticResource DarkLineBrush}" BorderThickness="1" CornerRadius="3" Padding="6,3">
+                  <StackPanel>
+                    <TextBlock x:Name="CoordXText" Text="X: 0.00" Foreground="{StaticResource DarkTextBrush}" FontFamily="Consolas" FontSize="11" />
+                    <TextBlock x:Name="CoordYText" Text="Y: 0.00" Foreground="{StaticResource DarkTextBrush}" FontFamily="Consolas" FontSize="11" />
+                    <TextBlock x:Name="CoordZText" Text="Z: 0.00" Foreground="{StaticResource DarkTextBrush}" FontFamily="Consolas" FontSize="11" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Popup>
+          </Grid>
+        </TabItem>
+        <TabItem Header="Layout Preview">
+          <Grid Background="{StaticResource ShellBrush}" Margin="16">
+            <Border Background="White" BorderBrush="#8892A0" BorderThickness="1" Padding="18">
+              <DockPanel>
+                <Border DockPanel.Dock="Bottom" BorderBrush="#191C23" BorderThickness="1.5" Height="56" Margin="0,10,0,0" Padding="8,4">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="2*" />
+                      <ColumnDefinition Width="2*" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="MYCAD STUDIO" Foreground="#191C23" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="DRAWING PREVIEW" Foreground="#191C23" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="MODEL GEOMETRY" Foreground="#191C23" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+                <Border BorderBrush="#007ACC" BorderThickness="1.2">
+                  <local:Preview2DBitmapControl x:Name="LayoutPreviewControl" />
+                </Border>
+              </DockPanel>
+            </Border>
+          </Grid>
+        </TabItem>
+      </TabControl>
     </DockPanel>
+  </DockPanel>
 </Window>

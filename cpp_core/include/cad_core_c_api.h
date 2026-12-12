@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cad_types.h"
+#include "occt_solid_api.h"
 
 extern "C" {
 

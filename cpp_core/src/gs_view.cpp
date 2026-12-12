@@ -17,6 +17,7 @@ namespace {
 constexpr GLenum kGlArrayBuffer = 0x8892;
 constexpr GLenum kGlElementArrayBuffer = 0x8893;
 constexpr GLenum kGlStaticDraw = 0x88E4;
+constexpr GLenum kGlDynamicDraw = 0x88E8;
 
 using PfnGlGenBuffers = void (APIENTRY*)(GLsizei, GLuint*);
 using PfnGlBindBuffer = void (APIENTRY*)(GLenum, GLuint);
@@ -51,31 +52,43 @@ struct GsBatchBuffers {
     std::vector<uint32_t> faceColors;
     std::vector<uint32_t> edgeColors;
     std::vector<uint32_t> tris;
+    std::vector<uint32_t> annotationTris;
     std::vector<uint32_t> edges;
     GLuint vboVerts = 0;
     GLuint vboNorms = 0;
     GLuint vboFaceColors = 0;
     GLuint vboEdgeColors = 0;
     GLuint vboTris = 0;
+    GLuint vboAnnotationTris = 0;
     GLuint vboEdges = 0;
     bool built = false;
     bool vboUploaded = false;
+    bool vertexVbosUploaded = false;
     bool dirty = true;
+    bool visibilityDirty = true;
     int32_t builtStyle = -1;
 
     void ReleaseVbos() {
         auto& api = VboApi();
         if (api.ok) {
-            GLuint bufs[6] = { vboVerts, vboNorms, vboFaceColors, vboEdgeColors, vboTris, vboEdges };
+            GLuint bufs[] = { vboVerts, vboNorms, vboFaceColors, vboEdgeColors, vboTris, vboEdges, vboAnnotationTris };
             for (GLuint b : bufs) if (b) api.del(1, &b);
         }
         vboVerts = vboNorms = vboFaceColors = vboEdgeColors = vboTris = vboEdges = 0;
+        vboAnnotationTris = 0;
         vboUploaded = false;
+        vertexVbosUploaded = false;
     }
 
     void Invalidate() {
         dirty = true;
         built = false;
+        vertexVbosUploaded = false;
+        InvalidateIndices();
+    }
+
+    void InvalidateIndices() {
+        visibilityDirty = true;
         vboUploaded = false;
     }
 
@@ -233,8 +246,16 @@ struct GsNode {
     float radius = 1.0f;
     uint32_t color = 0;                                // ~ subEntityTraits().setTrueColor
     bool hasColor = false;
+    bool isAnnotation = false;
     bool highlighted = false;                          // OdGsModel::highlight
     bool hidden = false;                               // OdGsModel::hide
+
+    bool SetHidden(bool value) {
+        if (hidden == value && !(value && highlighted)) return false;
+        hidden = value;
+        if (hidden) highlighted = false;
+        return true;
+    }
 
     const GsMeshLevel& Level(int lod) const {
         return lods[lod].vertices.empty() ? lods[0] : lods[lod];
@@ -420,6 +441,12 @@ struct GsModel {
     void InvalidateExtents() {
         std::lock_guard<std::recursive_mutex> lk(mtx);
         extentsValid = false;
+    }
+
+    void InvalidateVisibility() {
+        extentsValid = false;
+        batch.InvalidateIndices();
+        highlightBatch.Invalidate();
     }
 
     void UnionExtents(const GsNode& n) {
@@ -906,6 +933,22 @@ void DrawNode(GsViewContext* ctx, const GsNode& node, int lod, const GsDrawStyle
     glTranslatef(node.offset.x, node.offset.y, node.offset.z);
     glEnableClientState(GL_VERTEX_ARRAY);
 
+    if (node.isAnnotation) {
+        glDisable(GL_LIGHTING);
+        float r = 0.85f, g = 0.92f, b = 1.0f;
+        if (sel) { r = 0.25f; g = 0.88f; b = 1.0f; }
+        else if (node.hasColor) ColorRGB(node.color, r, g, b);
+        glColor3f(r, g, b);
+        glVertexPointer(3, GL_FLOAT, sizeof(Vec3), lvl.vertices.data());
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-1.0f, -1.0f);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(lvl.triangles.size() * 3), GL_UNSIGNED_INT, lvl.triangles.data());
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glPopMatrix();
+        return;
+    }
+
     bool drawFaces = (st >= 2 && st != 7) && !lvl.triangles.empty();
     bool drawEdges = (st != 4) && !lvl.edges.empty();
 
@@ -980,7 +1023,7 @@ void DrawNode(GsViewContext* ctx, const GsNode& node, int lod, const GsDrawStyle
 int SelectLod(GsViewContext* ctx, const GsFrame& fr, const GsNode& node) {
     if (node.hidden) return -1;
     if (!SphereVisible(fr, node.center, node.radius)) return -1;   // frustum culling
-    if (!ctx->autoLod || node.highlighted) return 0;
+    if (!ctx->autoLod || node.highlighted || node.isAnnotation) return 0;
     float depth = std::max(1e-3f, (node.center - fr.eye).dot(fr.b.f));
     float px = node.radius * 2.0f * PixelsPerUnit(fr, depth);
     return px >= 150.0f ? 0 : px >= 65.0f ? 1 : px >= 24.0f ? 2 : 3;
@@ -1016,29 +1059,61 @@ inline uint32_t PackRgba(float r, float g, float b, float a) {
     return (A << 24) | (B << 16) | (G << 8) | R;
 }
 
+void BuildVisibleBatchIndices(GsModel* model) {
+    auto& b = model->batch;
+    b.tris.clear();
+    b.annotationTris.clear();
+    b.edges.clear();
+
+    uint32_t base = 0;
+    for (const auto& up : model->nodes) {
+        const GsMeshLevel& lvl = up->lods[0];
+        if (!up->hidden) {
+            auto& triangles = up->isAnnotation ? b.annotationTris : b.tris;
+            for (const auto& t : lvl.triangles) {
+                triangles.push_back(base + t.v0);
+                triangles.push_back(base + t.v1);
+                triangles.push_back(base + t.v2);
+            }
+            if (!up->isAnnotation) {
+                for (const auto& e : lvl.edges) {
+                    b.edges.push_back(base + e.v0);
+                    b.edges.push_back(base + e.v1);
+                }
+            }
+        }
+        base += static_cast<uint32_t>(lvl.vertices.size());
+    }
+    b.visibilityDirty = false;
+}
+
 void BuildModelBatch(GsModel* model, const GsDrawStyle& ds) {
     auto& b = model->batch;
-    if (!b.dirty && b.built && b.builtStyle == ds.style) return;
+    if (!b.dirty && b.built && b.builtStyle == ds.style) {
+        if (b.visibilityDirty) BuildVisibleBatchIndices(model);
+        return;
+    }
     b.verts.clear();
     b.norms.clear();
     b.faceColors.clear();
     b.edgeColors.clear();
-    b.tris.clear();
-    b.edges.clear();
 
-    size_t totalV = 0, totalT = 0, totalE = 0;
+    size_t totalV = 0, totalT = 0, totalAnnotations = 0, totalE = 0;
     for (const auto& up : model->nodes) {
-        if (up->hidden) continue;
         const GsMeshLevel& lvl = up->lods[0];
         totalV += lvl.vertices.size();
-        totalT += lvl.triangles.size() * 3;
-        totalE += lvl.edges.size() * 2;
+        if (up->isAnnotation) totalAnnotations += lvl.triangles.size() * 3;
+        else {
+            totalT += lvl.triangles.size() * 3;
+            totalE += lvl.edges.size() * 2;
+        }
     }
     b.verts.reserve(totalV);
     b.norms.reserve(totalV);
     b.faceColors.reserve(totalV);
     b.edgeColors.reserve(totalV);
     b.tris.reserve(totalT);
+    b.annotationTris.reserve(totalAnnotations);
     b.edges.reserve(totalE);
 
     const int st = ds.style;
@@ -1046,10 +1121,8 @@ void BuildModelBatch(GsModel* model, const GsDrawStyle& ds) {
     const float fa = (st == 8) ? 0.42f : 1.0f;
 
     for (const auto& up : model->nodes) {
-        if (up->hidden) continue;
         const GsMeshLevel& lvl = up->lods[0];
         if (lvl.vertices.empty()) continue;
-        const uint32_t base = static_cast<uint32_t>(b.verts.size());
         const Vec3 off = up->offset;
 
         float fr = (st == 6) ? 0.62f : (st == 3 ? 0.32f : 0.28f);
@@ -1061,7 +1134,7 @@ void BuildModelBatch(GsModel* model, const GsDrawStyle& ds) {
         if (up->hasColor) {
             ColorRGB(up->color, fr, fg, fb);
             er = fr; eg = fg; eb = fb;
-            if (drawFaces && !lvl.triangles.empty()) {
+            if (drawFaces && !up->isAnnotation && !lvl.triangles.empty()) {
                 er += (1.0f - er) * 0.45f;
                 eg += (1.0f - eg) * 0.45f;
                 eb += (1.0f - eb) * 0.45f;
@@ -1078,21 +1151,14 @@ void BuildModelBatch(GsModel* model, const GsDrawStyle& ds) {
         }
         b.faceColors.insert(b.faceColors.end(), lvl.vertices.size(), fc);
         b.edgeColors.insert(b.edgeColors.end(), lvl.vertices.size(), ec);
-        for (const auto& t : lvl.triangles) {
-            b.tris.push_back(base + t.v0);
-            b.tris.push_back(base + t.v1);
-            b.tris.push_back(base + t.v2);
-        }
-        for (const auto& e : lvl.edges) {
-            b.edges.push_back(base + e.v0);
-            b.edges.push_back(base + e.v1);
-        }
     }
 
+    BuildVisibleBatchIndices(model);
     b.built = true;
     b.dirty = false;
     b.builtStyle = ds.style;
     b.vboUploaded = false;
+    b.vertexVbosUploaded = false;
 }
 
 void UploadBatchVbos(GsBatchBuffers& b) {
@@ -1104,14 +1170,19 @@ void UploadBatchVbos(GsBatchBuffers& b) {
         if (!ptr || bytes <= 0) return;
         if (!id) api.gen(1, &id);
         api.bind(target, id);
-        api.data(target, bytes, ptr, kGlStaticDraw);
+        api.data(target, bytes, ptr, target == kGlArrayBuffer ? kGlStaticDraw : kGlDynamicDraw);
     };
 
-    upload(b.vboVerts,      kGlArrayBuffer, b.verts.data(),      static_cast<ptrdiff_t>(b.verts.size() * sizeof(Vec3)));
-    upload(b.vboNorms,      kGlArrayBuffer, b.norms.data(),      static_cast<ptrdiff_t>(b.norms.size() * sizeof(Vec3)));
-    upload(b.vboFaceColors, kGlArrayBuffer, b.faceColors.data(), static_cast<ptrdiff_t>(b.faceColors.size() * sizeof(uint32_t)));
-    upload(b.vboEdgeColors, kGlArrayBuffer, b.edgeColors.data(), static_cast<ptrdiff_t>(b.edgeColors.size() * sizeof(uint32_t)));
+    if (!b.vertexVbosUploaded) {
+        upload(b.vboVerts,      kGlArrayBuffer, b.verts.data(),      static_cast<ptrdiff_t>(b.verts.size() * sizeof(Vec3)));
+        upload(b.vboNorms,      kGlArrayBuffer, b.norms.data(),      static_cast<ptrdiff_t>(b.norms.size() * sizeof(Vec3)));
+        upload(b.vboFaceColors, kGlArrayBuffer, b.faceColors.data(), static_cast<ptrdiff_t>(b.faceColors.size() * sizeof(uint32_t)));
+        upload(b.vboEdgeColors, kGlArrayBuffer, b.edgeColors.data(), static_cast<ptrdiff_t>(b.edgeColors.size() * sizeof(uint32_t)));
+        b.vertexVbosUploaded = true;
+    }
     upload(b.vboTris,       kGlElementArrayBuffer, b.tris.data(),  static_cast<ptrdiff_t>(b.tris.size() * sizeof(uint32_t)));
+    upload(b.vboAnnotationTris, kGlElementArrayBuffer, b.annotationTris.data(),
+           static_cast<ptrdiff_t>(b.annotationTris.size() * sizeof(uint32_t)));
     upload(b.vboEdges,      kGlElementArrayBuffer, b.edges.data(), static_cast<ptrdiff_t>(b.edges.size() * sizeof(uint32_t)));
     api.bind(kGlArrayBuffer, 0);
     api.bind(kGlElementArrayBuffer, 0);
@@ -1187,7 +1258,7 @@ void DrawBatchedModel(GsViewContext* ctx, GsModel* model, const GsDrawStyle& ds)
         glDisable(GL_LIGHTING);
     }
 
-    if (drawEdges) {
+    if (drawEdges || !b.annotationTris.empty()) {
         if (useVbo) {
             api.bind(kGlArrayBuffer, b.vboVerts);
             glVertexPointer(3, GL_FLOAT, sizeof(Vec3), nullptr);
@@ -1199,13 +1270,28 @@ void DrawBatchedModel(GsViewContext* ctx, GsModel* model, const GsDrawStyle& ds)
         } else {
             glColorPointer(4, GL_UNSIGNED_BYTE, 0, b.edgeColors.data());
         }
-        glLineWidth(st == 7 ? 1.5f : 1.1f);
-        if (useVbo && b.vboEdges) {
-            api.bind(kGlElementArrayBuffer, b.vboEdges);
-            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, nullptr);
-            api.bind(kGlElementArrayBuffer, 0);
-        } else {
-            glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, b.edges.data());
+        if (!b.annotationTris.empty()) {
+            glDisable(GL_LIGHTING);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(-1.0f, -1.0f);
+            if (useVbo && b.vboAnnotationTris) {
+                api.bind(kGlElementArrayBuffer, b.vboAnnotationTris);
+                glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.annotationTris.size()), GL_UNSIGNED_INT, nullptr);
+                api.bind(kGlElementArrayBuffer, 0);
+            } else {
+                glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(b.annotationTris.size()), GL_UNSIGNED_INT, b.annotationTris.data());
+            }
+            glDisable(GL_POLYGON_OFFSET_FILL);
+        }
+        if (drawEdges) {
+            glLineWidth(st == 7 ? 1.5f : 1.1f);
+            if (useVbo && b.vboEdges) {
+                api.bind(kGlElementArrayBuffer, b.vboEdges);
+                glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, nullptr);
+                api.bind(kGlElementArrayBuffer, 0);
+            } else {
+                glDrawElements(GL_LINES, static_cast<GLsizei>(b.edges.size()), GL_UNSIGNED_INT, b.edges.data());
+            }
         }
         glDisableClientState(GL_COLOR_ARRAY);
     }
@@ -3305,13 +3391,29 @@ CAD_API void gs_model_highlight(void* raw, int32_t index, int32_t on) {
 
 CAD_API void gs_model_hide(void* raw, int32_t index, int32_t hide) {
     auto* m = Mdl(raw);
-    GsNode* n = m ? m->NodeAt(index) : nullptr;
-    if (!n) return;
-    n->hidden = hide != 0;
-    if (n->hidden) n->highlighted = false;
-    m->InvalidateExtents();
-    m->batch.Invalidate();
+    if (!m) return;
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        GsNode* n = m->NodeAt(index);
+        if (!n || !n->SetHidden(hide != 0)) return;
+        m->InvalidateVisibility();
+    }
     m->NotifyViews();
+}
+
+CAD_API int32_t gs_model_apply_hidden_mask(void* raw, const uint8_t* mask, int32_t count) {
+    auto* m = Mdl(raw);
+    if (!m || !mask || count <= 0) return 0;
+    int32_t changes = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        const auto limit = std::min(static_cast<size_t>(count), m->nodes.size());
+        for (size_t i = 0; i < limit; ++i)
+            if (m->nodes[i]->SetHidden(mask[i] != 0)) ++changes;
+        if (changes != 0) m->InvalidateVisibility();
+    }
+    if (changes != 0) m->NotifyViews();
+    return changes;
 }
 
 CAD_API void gs_model_invalidate(void* raw) {
@@ -3370,6 +3472,24 @@ CAD_API void gs_model_set_node_color(void* raw, int32_t index, uint32_t rgb, int
     n->hasColor = use_color != 0;
     m->batch.Invalidate();
     m->NotifyViews();
+}
+
+CAD_API void gs_model_set_mesh_annotations(void* raw, const int32_t* indices, int32_t count, int32_t enabled) {
+    auto* m = Mdl(raw);
+    if (!m || !indices || count <= 0) return;
+    bool changed = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(m->mtx);
+        const bool annotation = enabled != 0;
+        for (int32_t i = 0; i < count; ++i) {
+            GsNode* node = m->NodeAt(indices[i]);
+            if (!node || node->isAnnotation == annotation) continue;
+            node->isAnnotation = annotation;
+            changed = true;
+        }
+        if (changed) m->batch.Invalidate();
+    }
+    if (changed) m->NotifyViews();
 }
 
 CAD_API void gs_view_set_model(void* raw, void* model) {

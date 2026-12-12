@@ -517,9 +517,16 @@ namespace {
         int tCount = hasT ? mesh->Triangles->Length / 3 : 0;
         int eCount = hasE ? mesh->Edges->Length / 2 : 0;
 
-        if (index < 0)
-            return gs_model_add_mesh(model, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
-        return gs_model_update_mesh(model, index, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
+        if (index < 0) {
+            int added = gs_model_add_mesh(model, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
+            if (added >= 0 && mesh->IsAnnotation)
+                gs_model_set_mesh_annotations(model, &added, 1, 1);
+            return added;
+        }
+        int updated = gs_model_update_mesh(model, index, v, vCount, n, t, tCount, e, eCount, ox, oy, oz);
+        if (updated == 1)
+            gs_model_set_mesh_annotations(model, &index, 1, mesh->IsAnnotation ? 1 : 0);
+        return updated;
     }
 
     inline Vec3CLI ToVec(const float* p)
@@ -649,6 +656,13 @@ array<int>^ GsModelCLI::AddMeshesBatch(array<CadMeshCLI^>^ meshes, array<System:
             descs[i] = d;
         }
         gs_model_add_meshes_batch(_model, descs.data(), count, indices.data());
+        std::vector<int32_t> annotations;
+        for (int i = 0; i < count; ++i) {
+            if (indices[i] >= 0 && meshes[i] != nullptr && meshes[i]->IsAnnotation)
+                annotations.push_back(indices[i]);
+        }
+        if (!annotations.empty())
+            gs_model_set_mesh_annotations(_model, annotations.data(), static_cast<int32_t>(annotations.size()), 1);
     }
     finally
     {
@@ -681,6 +695,12 @@ bool GsModelCLI::Erase(int index) { return _model && gs_model_erase(_model, inde
 void GsModelCLI::Clear() { if (_model) gs_model_clear(_model); }
 void GsModelCLI::Highlight(int index, bool on) { if (_model) gs_model_highlight(_model, index, on ? 1 : 0); }
 void GsModelCLI::Hide(int index, bool hide) { if (_model) gs_model_hide(_model, index, hide ? 1 : 0); }
+int GsModelCLI::ApplyHiddenMask(array<System::Byte>^ mask)
+{
+    if (!_model || mask == nullptr || mask->Length == 0) return 0;
+    pin_ptr<System::Byte> flags = &mask[0];
+    return gs_model_apply_hidden_mask(_model, flags, mask->Length);
+}
 void GsModelCLI::Invalidate() { if (_model) gs_model_invalidate(_model); }
 
 bool GsModelCLI::GetExtents(Vec3CLI% minPoint, Vec3CLI% maxPoint)

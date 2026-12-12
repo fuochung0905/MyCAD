@@ -22,7 +22,7 @@ namespace MyCAD.CSharp
     {
         public long Handle { get; init; }
         public string Name { get; init; } = string.Empty;
-        public string DisplayName => $"✓  {Name}";
+        public string DisplayName => Name;
         public string Kind { get; init; } = string.Empty;
         public string Layer { get; init; } = "3D_SOLIDS";
         public AcDbEntityCLI? AcDbEntity { get; init; }
@@ -33,6 +33,7 @@ namespace MyCAD.CSharp
         public float[] EdgePoints { get; set; } = Array.Empty<float>();
         public int EdgeCount => EdgePoints.Length / 6;
         public int TriangleCount => (Mesh?.Triangles.Length ?? 0) / 3;
+        internal Autodesk.AutoCAD.DatabaseServices.ObjectId CompatId { get; set; }
     }
 
     public partial class MainWindow : Window, IPluginHost
@@ -43,6 +44,7 @@ namespace MyCAD.CSharp
             public string? FilePath { get; set; }
             public ACadSharp.CadDocument? SourceDocument { get; set; }
             public AcDbDatabaseCLI Db { get; } = new();
+            public Autodesk.AutoCAD.ApplicationServices.Document CompatDocument { get; } = new();
             public List<SceneEntityItem> Entities { get; } = new();
             public List<string> NodeLayers { get; } = new();
             public GsModelCLI SceneModel { get; } = new(GsModelRenderType.Main);
@@ -83,7 +85,7 @@ namespace MyCAD.CSharp
         private double? _dynLockedLength;
         private bool _dynAngleMode;
         private LayerManagerWindow? _layerManagerWindow;
-        private bool _isHandlingLayerWindowChange;
+        private readonly List<LoadingOperation> _loadingOperations = new();
         private bool _wasLeftDown;
 
         // Insert / Parametric / Manage session state
@@ -145,8 +147,112 @@ namespace MyCAD.CSharp
         public AcDbDatabaseCLI ActiveDatabase => _db;
         public void RegisterCommand(string commandName, Action<IPluginHost> handler) => _pluginCommands[commandName] = handler;
         internal string ActiveDocumentTitle => _activeDoc.Title;
+        internal Autodesk.AutoCAD.DatabaseServices.ObjectId CompatIdAt(int index) =>
+            index >= 0 && index < _entities.Count ? _entities[index].CompatId : default;
+
+        internal bool HasCompatEntity(Autodesk.AutoCAD.DatabaseServices.ObjectId id) =>
+            _entities.Exists(item => item.CompatId == id);
+
         internal void AddCompatAcDbEntity(string baseName, string kind, AcDbEntityCLI ent, float ox = 0, float oy = 0, float oz = 0)
             => AddAcDbEntity(baseName, kind, ent, ox, oy, oz);
+
+        internal void AddCompatAcDbEntity(string baseName, string kind, AcDbEntityCLI ent,
+            Autodesk.AutoCAD.DatabaseServices.ObjectId id, float ox, float oy, float oz)
+        {
+            AddAcDbEntity(baseName, kind, ent, ox, oy, oz).CompatId = id;
+        }
+
+        internal bool UpdateCompatAcDbEntity(Autodesk.AutoCAD.DatabaseServices.ObjectId id, AcDbEntityCLI? entity,
+            float ox = 0, float oy = 0, float oz = 0)
+        {
+            int index = _entities.FindIndex(item => item.CompatId == id);
+            if (index < 0) return false;
+            var old = _entities[index];
+            var mesh = entity == null ? null : CadTextMesh.ForEntity(entity);
+            var edges = mesh == null ? Array.Empty<float>() : MeshToEdgePoints(mesh, ox, oy, oz);
+            _db.EraseEntity(old.Handle);
+            if (entity == null || mesh == null)
+                _entities.RemoveAt(index);
+            else
+                _entities[index] = new SceneEntityItem
+                {
+                    CompatId = id, Handle = _db.AddEntity(entity), Name = old.Name, Kind = old.Kind,
+                    Layer = entity.Layer, AcDbEntity = entity, Mesh = mesh, OffsetX = ox, OffsetY = oy,
+                    OffsetZ = oz, EdgePoints = edges
+                };
+            return true;
+        }
+
+        internal void RefreshCompatEntities()
+        {
+            Rebuild3DScene();
+            RefreshViews(_entities.LastOrDefault());
+        }
+
+        private bool _compatPickActive;
+        private bool _compatPickCancelled;
+        private bool _compatPickHasPoint;
+        private Vec3CLI _compatPickPoint;
+        private string? _compatPickText;
+        private System.Windows.Threading.DispatcherFrame? _compatPickFrame;
+
+        internal bool TryPickPointForCompat(
+            string prompt,
+            Vec3CLI? basePoint,
+            out Vec3CLI pickedPoint,
+            out string? textInput,
+            out bool cancelled)
+        {
+            pickedPoint = default;
+            textInput = null;
+            cancelled = false;
+
+            if (_compatPickFrame != null)
+            {
+                _compatPickCancelled = true;
+                _compatPickFrame.Continue = false;
+            }
+
+            var vp = GsViewportContainer.ActiveViewport;
+            _compatPickActive = true;
+            _compatPickCancelled = false;
+            _compatPickHasPoint = false;
+            _compatPickText = null;
+            _compatPickFrame = new System.Windows.Threading.DispatcherFrame();
+
+            string cleanPrompt = string.IsNullOrWhiteSpace(prompt) ? "Specify point:" : prompt.Trim();
+            Log($"> {cleanPrompt}");
+            if (CommandPromptLabel != null)
+                CommandPromptLabel.Text = $"{cleanPrompt} ";
+            CommandInput?.Focus();
+
+            vp.PopPendingPick(out _);
+            vp.SetPickMode(true);
+            if (basePoint.HasValue)
+                vp.SetJigRubberBand(true, basePoint.Value, BtnOrtho?.IsChecked == true, 0xFF38BDF8u);
+
+            try
+            {
+                System.Windows.Threading.Dispatcher.PushFrame(_compatPickFrame);
+            }
+            finally
+            {
+                vp.SetJigRubberBand(false, default, false, 0u);
+                vp.SetPickMode(false);
+                _compatPickActive = false;
+                _compatPickFrame = null;
+                SyncCommandLineUi();
+            }
+
+            cancelled = _compatPickCancelled;
+            textInput = _compatPickText;
+            if (_compatPickHasPoint)
+            {
+                pickedPoint = _compatPickPoint;
+                return true;
+            }
+            return false;
+        }
         internal int[] GetViewportSelectedIndices() => GsViewportContainer.ActiveViewport.GetSelectedIndices();
         internal int SceneEntityCount => _entities.Count;
         internal void SyncCompatRibbon() => _compatBackend.SyncComponentManagerRibbon();
@@ -170,9 +276,10 @@ namespace MyCAD.CSharp
         {
             _activeDoc = new CadDocumentTab { Title = "Drawing1.dwg" };
             _documents.Add(_activeDoc);
+            Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument = _activeDoc.CompatDocument;
 
             InitializeComponent();
-            foreach (string builtInTab in new[] { "Home", "View", "Select", "Mechanical", "Annotate", "Insert", "Parametric", "Layer", "Manage", "Output" })
+            foreach (string builtInTab in new[] { "Home", "Draw", "Modify", "Annotate", "View" })
                 _ribbonControl.AddTab(builtInTab);
             _ribbonRenderer = new RibbonWpfRenderer(this, MainRibbonTabControl, this, (btn, cmd) =>
             {
@@ -342,6 +449,16 @@ namespace MyCAD.CSharp
                         UpdateJigPreview(pickedPt);
                     }
                 }
+                else if (_compatPickActive)
+                {
+                    if (vp.PopPendingPick(out var compatPicked))
+                    {
+                        _compatPickPoint = compatPicked;
+                        _compatPickHasPoint = true;
+                        if (_compatPickFrame != null)
+                            _compatPickFrame.Continue = false;
+                    }
+                }
                 else
                 {
                     vp.PopPendingPick(out _);
@@ -349,6 +466,7 @@ namespace MyCAD.CSharp
             };
             _hudSyncTimer.Tick += (_, _) =>
             {
+                UpdateLoadingPopup();
                 if (!IsAppForeground())
                 {
                     HideHudPopups();
@@ -449,11 +567,19 @@ namespace MyCAD.CSharp
             CursorHudPopup.Opened += (_, _) => MakePopupNonTopmost(CursorHudPopup);
             LoadingPopup.Opened += (_, _) => MakePopupNonTopmost(LoadingPopup);
 
-            Activated += (_, _) => UpdateHudPopups();
+            Activated += (_, _) =>
+            {
+                UpdateHudPopups();
+                UpdateLoadingPopup();
+            };
             Deactivated += (_, _) => HideHudPopups();
             LocationChanged += (_, _) => UpdateHudPopups();
             SizeChanged += (_, _) => UpdateHudPopups();
-            StateChanged += (_, _) => UpdateHudPopups();
+            StateChanged += (_, _) =>
+            {
+                UpdateHudPopups();
+                UpdateLoadingPopup();
+            };
             GsViewportContainer.SizeChanged += (_, _) => UpdateHudPopups();
 
             System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += OnAppThreadFilterMessage;
@@ -519,7 +645,6 @@ namespace MyCAD.CSharp
                 {
                     bool on = !(BtnGrid.IsChecked == true);
                     BtnGrid.IsChecked = on;
-                    GsViewportContainer.ActiveViewport.SetGridVisible(on);
                     Log($"> <Grid {(on ? "on" : "off")}>");
                     handled = true; return;
                 }
@@ -545,6 +670,8 @@ namespace MyCAD.CSharp
                     return; // de WndProc cua gs_view cung huy marquee/poly neu co
                 case 0x0D: // ENTER
                 case 0x20: // SPACEBAR (AutoCAD Enter / Repeat)
+                    if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox)
+                        return;
                     if (!CommandInput.IsFocused && ModelTab.IsSelected)
                     {
                         string pending = CommandInput.Text.Trim();
@@ -598,15 +725,32 @@ namespace MyCAD.CSharp
             LoadingPopup.IsOpen = false;
         }
 
-        private void ShowLoading(string message)
+        private sealed class LoadingOperation(MainWindow window, string message) : IDisposable
         {
-            if (LoadingStatusText != null) LoadingStatusText.Text = message;
-            if (LoadingPopup != null) LoadingPopup.IsOpen = IsAppForeground();
+            public string Message { get; } = message;
+
+            public void Dispose()
+            {
+                if (window._loadingOperations.Remove(this))
+                    window.UpdateLoadingPopup();
+            }
         }
 
-        private void HideLoading()
+        private IDisposable BeginLoading(string message)
         {
-            if (LoadingPopup != null) LoadingPopup.IsOpen = false;
+            var operation = new LoadingOperation(this, message);
+            _loadingOperations.Add(operation);
+            UpdateLoadingPopup();
+            return operation;
+        }
+
+        private void UpdateLoadingPopup()
+        {
+            if (LoadingPopup == null) return;
+            bool show = _loadingOperations.Count > 0 && IsLoaded && IsActive &&
+                WindowState != WindowState.Minimized && IsAppForeground();
+            if (show) LoadingStatusText.Text = _loadingOperations[^1].Message;
+            LoadingPopup.IsOpen = show;
         }
 
         // Dat huong nhin tu ViewCube: giu target va khoang cach, chi doi huong + up
@@ -629,7 +773,7 @@ namespace MyCAD.CSharp
                 ViewCube.SyncCamera(vpos.X, vpos.Y, vpos.Z, vtgt.X, vtgt.Y, vtgt.Z, vup.X, vup.Y, vup.Z, vpersp);
 
             if (HudViewBtn != null)
-                HudViewBtn.Content = $"[ {vp.CurrentViewName} ]";
+                HudViewBtn.Content = vp.CurrentViewName;
 
             _syncingViewportUi = true;
             try
@@ -637,7 +781,7 @@ namespace MyCAD.CSharp
                 if (VisualStyleCombo != null && VisualStyleCombo.SelectedIndex != (int)vp.CurrentVisualStyle)
                     VisualStyleCombo.SelectedIndex = (int)vp.CurrentVisualStyle;
                 if (HudStyleBtn != null && VisualStyleCombo?.SelectedItem is ComboBoxItem cbi)
-                    HudStyleBtn.Content = $"[ {cbi.Content} ]";
+                    HudStyleBtn.Content = cbi.Content?.ToString();
             }
             finally
             {
@@ -670,8 +814,8 @@ namespace MyCAD.CSharp
                 HudControlsPopup.VerticalOffset = oy + 6;
                 ViewCubePopup.HorizontalOffset = Math.Max(ox, ox + vw - ViewCube.Width - 10);
                 ViewCubePopup.VerticalOffset = oy + 8;
-                NavBarPopup.HorizontalOffset = Math.Max(ox, ox + vw - 36);
-                NavBarPopup.VerticalOffset = oy + ViewCube.Height + 18;
+                NavBarPopup.HorizontalOffset = Math.Max(ox, ox + vw - 46);
+                NavBarPopup.VerticalOffset = oy + (_displaySettings.ViewCubeVisible ? ViewCube.Height + 18 : 8);
             }
         }
 
@@ -701,10 +845,10 @@ namespace MyCAD.CSharp
             return pts;
         }
 
-        private void AddAcDbEntity(string baseName, string kind, AcDbEntityCLI ent, float ox = 0, float oy = 0, float oz = 0, float[]? customEdges = null)
+        private SceneEntityItem AddAcDbEntity(string baseName, string kind, AcDbEntityCLI ent, float ox = 0, float oy = 0, float oz = 0, float[]? customEdges = null)
         {
             long handle = _db.AddEntity(ent);
-            var mesh = ent.ToMesh();
+            var mesh = CadTextMesh.ForEntity(ent);
             var edges = customEdges ?? MeshToEdgePoints(mesh, ox, oy, oz);
             var item = new SceneEntityItem
             {
@@ -723,6 +867,7 @@ namespace MyCAD.CSharp
             GsViewportContainer.AddMeshToScene(mesh, ox, oy, oz, zoomExtents: false);
             RefreshViews(item);
             Log($"> Created {item.Name} [Handle 0x{handle:X}] ({item.TriangleCount:N0} tris, {item.EdgeCount:N0} edges)");
+            return item;
         }
 
         private void Rebuild3DScene()
@@ -779,89 +924,26 @@ namespace MyCAD.CSharp
             }
         }
 
-        private void ApplyLayerVisibilityToScene() => _ = ApplyLayerVisibilityToSceneAsync();
-
-        private async Task ApplyLayerVisibilityToSceneAsync()
+        private void ApplyLayerVisibilityToScene(bool refreshLayerWindow = true)
         {
             var doc = _activeDoc;
             if (doc.NodeLayers.Count > 0)
             {
-                int count = doc.NodeLayers.Count;
-                bool showOverlay = count > 2000;
-                if (showOverlay)
-                {
-                    ShowLoading("Updating layer visibility...");
-                    await Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Render);
-                }
-
-                try
-                {
-                    var hiddenLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var lrec in _layerManager.OrderedLayers)
-                    {
-                        if (lrec.IsOff || lrec.IsFrozen)
-                            hiddenLayers.Add(lrec.Name);
-                    }
-
-                    var hiddenIndicesSnapshot = new HashSet<int>(doc.SelectionManager.HiddenIndices);
-                    var nodeLayers = doc.NodeLayers;
-
-                    bool[] hideFlags = showOverlay
-                        ? await Task.Run(() =>
-                        {
-                            var flags = new bool[count];
-                            for (int i = 0; i < count; i++)
-                                flags[i] = hiddenIndicesSnapshot.Contains(i) || hiddenLayers.Contains(nodeLayers[i]);
-                            return flags;
-                        })
-                        : ComputeHideFlagsSync(count, hiddenIndicesSnapshot, hiddenLayers, nodeLayers);
-
-                    const int batchSize = 10000;
-                    for (int i = 0; i < count; i++)
-                    {
-                        doc.SceneModel.Hide(i, hideFlags[i]);
-                        if (showOverlay && i > 0 && (i % batchSize) == 0)
-                            await Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                    }
-
-                    GsViewportContainer.ActiveViewport?.Invalidate();
-                    if (!_isHandlingLayerWindowChange && _layerManagerWindow != null && _layerManagerWindow.IsLoaded)
-                        _layerManagerWindow.SetLayerManager(_layerManager);
-                }
-                finally
-                {
-                    if (showOverlay)
-                        HideLoading();
-                }
-                return;
+                var mask = _layerManager.BuildHiddenNodeMask(doc.NodeLayers, doc.SelectionManager.HiddenIndices);
+                doc.SceneModel.ApplyHiddenMask(mask);
             }
-            Rebuild3DScene();
+            else
+            {
+                Rebuild3DScene();
+            }
+            if (refreshLayerWindow && _layerManagerWindow is { IsLoaded: true })
+                _layerManagerWindow.RefreshFromExternal();
         }
 
-        private static bool[] ComputeHideFlagsSync(
-            int count,
-            HashSet<int> hiddenIndices,
-            HashSet<string> hiddenLayers,
-            List<string> nodeLayers)
+        private void OnLayersChangedRealtime()
         {
-            var flags = new bool[count];
-            for (int i = 0; i < count; i++)
-                flags[i] = hiddenIndices.Contains(i) || hiddenLayers.Contains(nodeLayers[i]);
-            return flags;
-        }
-
-        private async Task OnLayersChangedRealtimeAsync()
-        {
-            _isHandlingLayerWindowChange = true;
-            try
-            {
-                SyncLayerRibbonCombo();
-                await ApplyLayerVisibilityToSceneAsync();
-            }
-            finally
-            {
-                _isHandlingLayerWindowChange = false;
-            }
+            SyncLayerRibbonCombo();
+            ApplyLayerVisibilityToScene(refreshLayerWindow: false);
         }
 
         private void RefreshViews(SceneEntityItem? selected = null)
@@ -869,23 +951,26 @@ namespace MyCAD.CSharp
             var allEdges = _entities.SelectMany(e => e.EdgePoints).ToArray();
             LayoutPreviewControl.SetEdges(allEdges);
 
-            HierarchyHeader.Text = $"Model Hierarchy ({_entities.Count} parts)";
+            HierarchyHeader.Text = _entities.Count == 1 ? "1 object" : $"{_entities.Count:N0} objects";
             PartListView.ItemsSource = null;
             PartListView.ItemsSource = _entities;
 
             var active = selected ?? _entities.LastOrDefault();
             UpdateProperties(active);
-            StatusText.Text = $"{CadCoreCLI.GetVersion()} | Parts: {_entities.Count} | Edges: {allEdges.Length / 6:N0} | Bitmap: {LayoutPreviewControl.LastRenderMilliseconds:F2} ms";
+            StatusText.Text = $"{HierarchyHeader.Text}  ·  {_drawingUnits}";
+            ToolHint.SetTitle(StatusText, "Drawing Status");
+            ToolHint.SetDetail(StatusText, $"{allEdges.Length / 6:N0} edges. {CadCoreCLI.GetVersion()}.");
         }
 
         private void UpdateProperties(SceneEntityItem? item)
         {
+            PropertyDetails.Visibility = item == null ? Visibility.Collapsed : Visibility.Visible;
             if (item == null)
             {
-                PropSelectionTitle.Text = "No selection";
+                PropSelectionTitle.Text = "Select an object to inspect.";
                 PropName.Text = "Name: (none)";
                 PropKind.Text = "Type: -";
-                PropLayer.Text = "3D_SOLIDS";
+                PropLayer.Text = "—";
                 PropTris.Text = "Triangles: 0";
                 PropEdges.Text = "Edges: 0";
             }
@@ -991,6 +1076,7 @@ namespace MyCAD.CSharp
         private void SwitchToDocument(CadDocumentTab doc)
         {
             _activeDoc = doc;
+            Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument = doc.CompatDocument;
             GsViewportContainer.SetSceneModel(doc.SceneModel);
             if (_entities.Count > 0) GsViewportContainer.ZoomExtentsAll();
             RefreshViews(_entities.LastOrDefault());
@@ -1007,11 +1093,13 @@ namespace MyCAD.CSharp
             else
                 RebuildDrawingTabsBar();
             doc.SceneModel.Dispose();
+            doc.CompatDocument.Database.Dispose();
         }
 
         private void RebuildDrawingTabsBar()
         {
             if (DrawingTabsPanel == null) return;
+            Title = $"{_activeDoc.Title} — MyCAD Studio";
             DrawingTabsPanel.Children.Clear();
             foreach (var doc in _documents)
             {
@@ -1020,13 +1108,14 @@ namespace MyCAD.CSharp
                 var titleBtn = new Button
                 {
                     Style = (Style)FindResource("HudPillBtn"),
-                    Content = doc.Title,
-                    Background = active ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(40, 45, 54)) : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(26, 29, 35)),
-                    BorderBrush = active ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 122, 204)) : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 52, 64)),
-                    Foreground = active ? System.Windows.Media.Brushes.White : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(170, 180, 195)),
-                    Margin = new Thickness(0, 0, 2, 0),
-                    ToolTip = doc.FilePath ?? doc.Title
+                    Content = new TextBlock { Text = doc.Title, MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis },
+                    BorderBrush = (System.Windows.Media.Brush)FindResource(active ? "SkyBrush" : "DarkLineBrush"),
+                    Foreground = (System.Windows.Media.Brush)FindResource(active ? "DarkTextBrush" : "DarkMutedBrush"),
+                    Margin = new Thickness(0, 0, 3, 0)
                 };
+                if (active) titleBtn.SetResourceReference(Button.BackgroundProperty, "DockHeaderBrush");
+                ToolHint.SetDetail(titleBtn, doc.FilePath);
+                ToolHint.SetTitle(titleBtn, doc.Title);
                 titleBtn.Click += (_, _) => SwitchToDocument(doc);
                 sp.Children.Add(titleBtn);
 
@@ -1040,14 +1129,23 @@ namespace MyCAD.CSharp
                         Margin = new Thickness(-2, 0, 4, 0),
                         Background = System.Windows.Media.Brushes.Transparent,
                         BorderThickness = new Thickness(0),
-                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(140, 150, 165)),
-                        ToolTip = $"Close {doc.Title}"
+                        Foreground = (System.Windows.Media.Brush)FindResource("DarkMutedBrush")
                     };
+                    ToolHint.SetTitle(closeBtn, $"Close {doc.Title}");
                     closeBtn.Click += (_, _) => CloseDocumentTab(doc);
                     sp.Children.Add(closeBtn);
                 }
                 DrawingTabsPanel.Children.Add(sp);
+                if (active)
+                    titleBtn.Dispatcher.BeginInvoke(new Action(titleBtn.BringIntoView), DispatcherPriority.Loaded);
             }
+        }
+
+        private void OnDrawingTabsMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (sender is not ScrollViewer scroll || scroll.ScrollableWidth <= 0) return;
+            scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta);
+            e.Handled = true;
         }
 
         private void OnNewDrawingTab(object sender, RoutedEventArgs e)
@@ -1061,7 +1159,7 @@ namespace MyCAD.CSharp
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Open CAD / 3D File (Multi-Threaded)",
+                Title = "Open Drawing or 3D Model",
                 Filter =
                     "All Supported CAD & 3D|*.dwg;*.dxf;*.fbx;*.glb;*.gltf;*.obj;*.stl;*.ply;*.3ds;*.dae;*.ifc;*.blend;*.lwo;*.off;*.x;*.x3d;*.3mf;*.amf|" +
                     "AutoCAD Drawings (*.dwg;*.dxf)|*.dwg;*.dxf|" +
@@ -1074,15 +1172,17 @@ namespace MyCAD.CSharp
             string ext = System.IO.Path.GetExtension(dlg.FileName).ToLowerInvariant();
             var doc = CreateNewDocumentTab(fileName, dlg.FileName);
 
+            using var loading = BeginLoading($"Opening {fileName}...");
             try
             {
-                ShowLoading($"Opening {fileName}...");
+                await Dispatcher.Yield(DispatcherPriority.Background);
                 Log($"> [MT-Open] Loading '{fileName}' into new document on background threads...");
 
                 if (ParallelFileLoader.IsCadDrawingFormat(ext))
                 {
                     var loaded = await ParallelFileLoader.LoadCadAsync(dlg.FileName);
                     doc.SourceDocument = loaded.Document;
+                    ReportSplinePreviewIssues(loaded);
                     if (loaded.Items.Count == 0)
                     {
                         Log("> [MT-Open] No supported entities found in CAD drawing.");
@@ -1170,10 +1270,6 @@ namespace MyCAD.CSharp
             {
                 Log($"> [MT-Open ERROR] {ex.Message}");
             }
-            finally
-            {
-                HideLoading();
-            }
         }
 
         private async void OnSaveFile(object sender, RoutedEventArgs e)
@@ -1208,9 +1304,10 @@ namespace MyCAD.CSharp
         private async System.Threading.Tasks.Task SaveDocumentToPathAsync(CadDocumentTab doc, string filePath)
         {
             string fileName = System.IO.Path.GetFileName(filePath);
+            using var loading = BeginLoading($"Saving {fileName}...");
             try
             {
-                ShowLoading($"Saving {fileName}...");
+                await Dispatcher.Yield(DispatcherPriority.Background);
                 if (doc.SourceDocument != null)
                     SyncLayersToCadDocument(doc.SourceDocument);
                 long ms = await ParallelFileLoader.SaveCadAsync(filePath, doc.SourceDocument, doc.Entities);
@@ -1222,10 +1319,6 @@ namespace MyCAD.CSharp
             catch (Exception ex)
             {
                 Log($"> [Save ERROR] {ex.Message}");
-            }
-            finally
-            {
-                HideLoading();
             }
         }
 
@@ -1278,7 +1371,7 @@ namespace MyCAD.CSharp
             var style = (GsVisualStyle)VisualStyleCombo.SelectedIndex;
             GsViewportContainer.SetVisualStyle(style);
             if (HudStyleBtn != null && VisualStyleCombo.SelectedItem is ComboBoxItem cbi)
-                HudStyleBtn.Content = $"[ {cbi.Content} ]";
+                HudStyleBtn.Content = cbi.Content?.ToString();
             Log($"> Visual Style: {style}");
         }
 
@@ -1309,7 +1402,7 @@ namespace MyCAD.CSharp
         {
             _hudViewIdx = (_hudViewIdx + 1) % _viewCycle.Length;
             var (name, preset, yaw, pitch) = _viewCycle[_hudViewIdx];
-            HudViewBtn.Content = $"[ {name} ]";
+            HudViewBtn.Content = name;
             ViewCube.SetAngles(yaw, pitch);
             GsViewportContainer.ActiveViewport.SetViewPreset(preset);
         }
@@ -1355,6 +1448,15 @@ namespace MyCAD.CSharp
         }
 
         private void OnZoomExtents(object sender, RoutedEventArgs e) => GsViewportContainer.ActiveViewport.ZoomExtents();
+        private void OnToggleDrawingObjects(object sender, RoutedEventArgs e) => ExecuteCommand("PALETTE_TREE");
+
+        private void OnGridChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool visible = BtnGrid.IsChecked == true;
+            _displaySettings.GridEnabled = visible;
+            GsViewportContainer.ActiveViewport.SetGridVisible(visible);
+        }
 
         private Button? _activeRibbonBtn;
 
@@ -1365,19 +1467,20 @@ namespace MyCAD.CSharp
                 _activeRibbonBtn.ClearValue(Button.BackgroundProperty);
                 _activeRibbonBtn.ClearValue(Button.BorderBrushProperty);
             }
-            if (btn.Style == (Style)FindResource("RibbonToolBtn") || btn.Style == (Style)FindResource("RibbonToolLargeBtn"))
+            if (btn.Style == (Style)FindResource("RibbonToolBtn") || btn.Style == (Style)FindResource("RibbonToolLargeBtn")
+                || btn.Style == (Style)FindResource("RibbonToolSmallBtn"))
             {
-                btn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x17, 0x4D, 0x7E));
-                btn.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x38, 0x8E, 0xD0));
+                btn.SetResourceReference(Button.BackgroundProperty, "ToolActiveBrush");
+                btn.SetResourceReference(Button.BorderBrushProperty, "AccentBrush");
                 _activeRibbonBtn = btn;
             }
         }
 
         private void OnCommandButton(object sender, RoutedEventArgs e)
         {
-            if (sender is Button btn && btn.Tag is string cmd)
+            if (sender is FrameworkElement { Tag: string cmd })
             {
-                HighlightRibbonTool(btn);
+                if (sender is Button button) HighlightRibbonTool(button);
                 ExecuteCommand(cmd);
             }
         }
@@ -1484,7 +1587,7 @@ namespace MyCAD.CSharp
             {
                 CommandPromptLabel.Text = _interactive.IsActive
                     ? $"{_interactive.CurrentPrompt} "
-                    : "Type a command: ";
+                    : "Command  ";
             }
 
             if (CommandKeywordPanel != null)
@@ -1521,6 +1624,14 @@ namespace MyCAD.CSharp
 
         private void SubmitCommandLineText(string cmd)
         {
+            if (_compatPickActive)
+            {
+                _compatPickText = cmd;
+                if (_compatPickFrame != null)
+                    _compatPickFrame.Continue = false;
+                return;
+            }
+
             if (_interactive.IsActive)
             {
                 HandleInteractiveInput(cmd);
@@ -1547,6 +1658,16 @@ namespace MyCAD.CSharp
 
         private void OnCommandInputPreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && _compatPickActive)
+            {
+                _compatPickCancelled = true;
+                if (_compatPickFrame != null)
+                    _compatPickFrame.Continue = false;
+                Log("> *Cancel*");
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key == Key.Escape && _interactive.IsActive)
             {
                 CancelInteractiveCommand();
@@ -1756,7 +1877,8 @@ namespace MyCAD.CSharp
                 var p1 = _interactive.Points[1];
                 double width = Math.Max(20.0, Math.Abs(p1.X - p0.X));
                 double height = Math.Clamp(Math.Abs(p1.Y - p0.Y) * 0.45, 5.0, 24.0);
-                var mtext = new AcDbMTextCLI(p0, input, height, width) { Layer = "ANNOTATIONS" };
+                var topLeft = new Vec3CLI { X = Math.Min(p0.X, p1.X), Y = Math.Max(p0.Y, p1.Y), Z = p0.Z };
+                var mtext = new AcDbMTextCLI(topLeft, input, height, width) { Layer = "ANNOTATIONS" };
                 AddAcDbEntity("MText", "Annotation", mtext, 0, 0, 0);
                 CancelInteractiveCommand();
                 Log($"> MTEXT created: \"{input}\" on layer 'ANNOTATIONS'.");
@@ -3371,14 +3493,24 @@ namespace MyCAD.CSharp
             return _entities.LastOrDefault();
         }
 
+        private void ReportSplinePreviewIssues(LoadedFileResult result)
+        {
+            if (result.SkippedSplineCount > 0)
+                Log($"> {result.SkippedSplineCount:N0} spline(s) lack usable curve data and were skipped in the viewport.");
+            if (result.ApproximatedSplineCount > 0)
+                Log($"> {result.ApproximatedSplineCount:N0} spline(s) are displayed as connected fit points.");
+        }
+
         private async System.Threading.Tasks.Task ImportCadIntoActiveDocAsync(string filePath, string cmd)
         {
             var doc = _activeDoc;
             string fileName = System.IO.Path.GetFileName(filePath);
-            ShowLoading($"{cmd}: {fileName}...");
+            using var loading = BeginLoading($"{cmd}: {fileName}...");
             try
             {
+                await Dispatcher.Yield(DispatcherPriority.Background);
                 var loaded = await ParallelFileLoader.LoadCadAsync(filePath);
+                ReportSplinePreviewIssues(loaded);
                 if (loaded.Items.Count == 0)
                 {
                     Log($"> {cmd}: No entities found in '{fileName}'.");
@@ -3427,10 +3559,6 @@ namespace MyCAD.CSharp
             catch (Exception ex)
             {
                 Log($"> {cmd} ERROR: {ex.Message}");
-            }
-            finally
-            {
-                HideLoading();
             }
         }
 
@@ -3881,7 +4009,7 @@ namespace MyCAD.CSharp
                     }
                     else
                     {
-                        _layerManagerWindow = new LayerManagerWindow(_layerManager, OnLayersChangedRealtimeAsync) { Owner = this };
+                        _layerManagerWindow = new LayerManagerWindow(_layerManager, OnLayersChangedRealtime) { Owner = this };
                         _layerManagerWindow.Closed += (_, _) => _layerManagerWindow = null;
                         _layerManagerWindow.Show();
                     }
@@ -4399,7 +4527,7 @@ namespace MyCAD.CSharp
                 // ===== VIEW TAB (PALETTES) =====
                 case "PALETTE_TREE":
                     FeatureTreeDock.Visibility = FeatureTreeDock.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-                    Log($"> Feature Tree: {FeatureTreeDock.Visibility}");
+                    Log($"> Drawing Objects: {FeatureTreeDock.Visibility}");
                     break;
                 case "PROPERTIES":
                 case "PR":
@@ -4616,7 +4744,7 @@ namespace MyCAD.CSharp
                 }
 
                 case "HELP":
-                    Log("> Commands: LINE, PLINE, RECT, POLYGON, CIRCLE, ARC, ELLIPSE, BOX, CYLINDER, SPHERE, CONE, WEDGE, PYRAMID, TORUS, MOVE, COPY, MIRROR, ERASE, LAYER, LAYISO, LAYON, VIEW, QSELECT, SELECTALL, ISOLATEOBJECTS, HIDEOBJECTS, UNISOLATEOBJECTS, OPTIONS, CLEANSCREEN, LOD, LODCOLOR, REGEN, CLEAR");
+                    Log("> Commands: LINE, PLINE, RECT, POLYGON, CIRCLE, ARC, ELLIPSE, BOX, CYLINDER, SPHERE, CONE, WEDGE, PYRAMID, TORUS, MOVE, COPY, MIRROR, ERASE, LAYER, LAYISO, LAYON, VIEW, QSELECT, SELECTALL, ISOLATEOBJECTS, HIDEOBJECTS, UNISOLATEOBJECTS, OPTIONS, CLEANSCREEN, LOD, LODCOLOR, REGEN, CLEAR, NETLOAD, APPLOAD");
                     break;
                 default:
                     Log($"> [{cmd}] Dispatched to MasterCAD host.");

@@ -10,4 +10,7 @@
     <RootNamespace>Autodesk.AutoCAD</RootNamespace>
     <AssemblyName>MyCAD.AutoCAD.Compat</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\ACadSharp\src\ACadSharp\ACadSharp.csproj" />
+  </ItemGroup>
 </Project>

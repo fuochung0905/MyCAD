@@ -26,6 +26,7 @@ namespace NativeCLI {
         property array<float>^ Normals;    // flat [nx0,ny0,nz0, ...]
         property array<int>^ Triangles;    // flat [i0,i1,i2, ...]
         property array<int>^ Edges;        // flat [v0,v1, ...]
+        property bool IsAnnotation;       // unlit fill in all visual styles
         property AabbCLI Bounds;
     };
 
@@ -188,6 +189,7 @@ namespace NativeCLI {
         void Clear();
         void Highlight(int index, bool on);
         void Hide(int index, bool hide);
+        int ApplyHiddenMask(array<System::Byte>^ mask);
         void Invalidate();
         bool GetExtents(
             [System::Runtime::InteropServices::Out] Vec3CLI% minPoint,

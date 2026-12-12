@@ -40,6 +40,7 @@ namespace MyCAD.CSharp.Ribbon
     public sealed class RibbonButton : RibbonItem
     {
         public string IconPathData { get; set; } = "M12,9 A3,3 0 1,1 11.99,9 Z M12,3 V5 M12,19 V21 M3,12 H5 M19,12 H21";
+        public System.Windows.Media.ImageSource? IconImage { get; set; }
         public string? CommandParameter { get; set; }
         public Action<IPluginHost>? Handler { get; set; }
     }
@@ -286,7 +287,8 @@ namespace MyCAD.CSharp.Ribbon
             if (_loadedAssemblyPaths.Contains(fullPath))
                 return 0;
 
-            EnsureAssemblyResolver(Path.GetDirectoryName(fullPath)!);
+            string pluginDir = Path.GetDirectoryName(fullPath)!;
+            EnsureAssemblyResolver(pluginDir);
 
             // Native C++ ObjectARX-style plugin (.arx or native .dll)
             if (fullPath.EndsWith(".arx", StringComparison.OrdinalIgnoreCase))
@@ -314,6 +316,39 @@ namespace MyCAD.CSharp.Ribbon
                 throw;
             }
             _loadedAssemblyPaths.Add(fullPath);
+            int count = RegisterAssemblyEntries(asm, fullPath, host);
+
+            // Nếu IExtensionApplication.Initialize() tự nạp thêm các DLL plugin con cùng thư mục (vd: MasterCAD.dll -> MechanicalToolkit.dll...),
+            // tự động đăng ký [CommandMethod] của các DLL đó vào MyCAD.
+            foreach (var loadedAsm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (loadedAsm.IsDynamic) continue;
+                string? loc;
+                try { loc = loadedAsm.Location; } catch { continue; }
+                if (string.IsNullOrWhiteSpace(loc)) continue;
+
+                string locFull = Path.GetFullPath(loc);
+                if (_loadedAssemblyPaths.Contains(locFull)) continue;
+                if (!string.Equals(Path.GetDirectoryName(locFull), pluginDir, StringComparison.OrdinalIgnoreCase)) continue;
+
+                string fileName = Path.GetFileName(locFull);
+                if (fileName.StartsWith("MyCAD", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                _loadedAssemblyPaths.Add(locFull);
+                count += RegisterAssemblyEntries(loadedAsm, locFull, host);
+            }
+
+            if (host is MainWindow mw)
+                mw.SyncCompatRibbon();
+
+            return count;
+        }
+
+        private int RegisterAssemblyEntries(Assembly asm, string fullPath, IPluginHost host)
+        {
             int count = 0;
 
             Type[] types;
@@ -380,11 +415,11 @@ namespace MyCAD.CSharp.Ribbon
                             }
                             catch (TargetInvocationException tie) when (tie.InnerException != null)
                             {
-                                h.Log($"> [{cmdName}] ERROR: {tie.InnerException.Message}");
+                                LogCommandFailure(h, cmdName, tie.InnerException);
                             }
                             catch (Exception ex)
                             {
-                                h.Log($"> [{cmdName}] ERROR: {ex.Message}");
+                                LogCommandFailure(h, cmdName, ex);
                             }
                         });
                         cmdCount++;
@@ -398,10 +433,24 @@ namespace MyCAD.CSharp.Ribbon
                 count += cmdCount;
             }
 
-            if (host is MainWindow mw)
-                mw.SyncCompatRibbon();
-
             return count;
+        }
+
+        private static void LogCommandFailure(IPluginHost host, string cmdName, Exception ex)
+        {
+            string? topFrame = ex.StackTrace?
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault()?.Trim();
+            host.Log($"> [{cmdName}] ERROR ({ex.GetType().Name}): {ex.Message}");
+            if (!string.IsNullOrWhiteSpace(topFrame))
+                host.Log($"> [{cmdName}] AT: {topFrame}");
+
+            try
+            {
+                string logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugin_commands.log");
+                File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{cmdName}] {ex}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch { }
         }
     }
 }

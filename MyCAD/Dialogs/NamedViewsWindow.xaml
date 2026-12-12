@@ -1,20 +1,21 @@
 <Window x:Class="MyCAD.CSharp.Dialogs.NamedViewsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:MyCAD.CSharp.Presentation" FontFamily="Segoe UI"
         Title="View Manager (VIEW)" Width="440" Height="340"
-        WindowStartupLocation="CenterOwner" Background="#181A1F" Foreground="#E6EAF0">
+        WindowStartupLocation="CenterOwner" Background="{StaticResource DockBrush}" Foreground="{StaticResource DarkTextBrush}">
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
-            <TextBox x:Name="NewViewNameBox" Width="210" Background="#111317" Foreground="#E6EAF0" BorderBrush="#3A404D" Padding="6,4" Margin="0,0,6,0" Text="CustomView_1" />
-            <Button Content="Save Current" Padding="10,4" Margin="0,0,6,0" Background="#007ACC" Foreground="White" BorderBrush="#007ACC" Click="OnSaveView" />
-            <Button Content="Delete" Padding="10,4" Background="#252932" Foreground="#E6EAF0" BorderBrush="#3A404D" Click="OnDeleteView" />
+            <TextBox x:Name="NewViewNameBox" Width="210" Background="{StaticResource CanvasBrush}" Foreground="{StaticResource DarkTextBrush}" BorderBrush="{StaticResource DarkLineBrush}" Padding="6,4" Margin="0,0,6,0" Text="CustomView_1" />
+            <Button Style="{StaticResource HudPillBtn}" ui:ToolHint.Title="Save Current" Content="Save Current" Padding="10,4" Margin="0,0,6,0" Background="{StaticResource AccentBrush}" Foreground="White" BorderBrush="{StaticResource AccentBrush}" Click="OnSaveView" />
+            <Button Style="{StaticResource HudPillBtn}" ui:ToolHint.Title="Delete" Content="Delete" Padding="10,4" Background="{StaticResource DockHeaderBrush}" Foreground="{StaticResource DarkTextBrush}" BorderBrush="{StaticResource DarkLineBrush}" Click="OnDeleteView" />
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Content="Set Current" Width="95" Padding="8,4" Margin="0,0,8,0" Background="#007ACC" Foreground="White" BorderBrush="#007ACC" Click="OnRestoreView" />
-            <Button Content="Close" Width="80" Padding="8,4" Background="#252932" Foreground="#E6EAF0" BorderBrush="#3A404D" Click="OnClose" />
+            <Button Style="{StaticResource HudPillBtn}" ui:ToolHint.Title="Set Current" Content="Set Current" Width="95" Padding="8,4" Margin="0,0,8,0" Background="{StaticResource AccentBrush}" Foreground="White" BorderBrush="{StaticResource AccentBrush}" Click="OnRestoreView" />
+            <Button Style="{StaticResource HudPillBtn}" ui:ToolHint.Title="Close" Content="Close" Width="80" Padding="8,4" Background="{StaticResource DockHeaderBrush}" Foreground="{StaticResource DarkTextBrush}" BorderBrush="{StaticResource DarkLineBrush}" Click="OnClose" />
         </StackPanel>
 
-        <ListBox x:Name="ViewsList" Background="#111317" Foreground="#E6EAF0" BorderBrush="#2E3440" DisplayMemberPath="Name" />
+        <ListBox x:Name="ViewsList" Background="{StaticResource CanvasBrush}" Foreground="{StaticResource DarkTextBrush}" BorderBrush="{StaticResource DarkLineBrush}" DisplayMemberPath="Name" />
     </DockPanel>
 </Window>

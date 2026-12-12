@@ -62,7 +62,8 @@ namespace Autodesk.AutoCAD.ApplicationServices
     {
         public static DocumentCollection DocumentManager { get; } = new();
         public static System.Windows.Window? MainWindow { get; set; }
-        public static void ShowAlertDialog(string message) => System.Windows.MessageBox.Show(message, "MyCAD");
+        public static void ShowAlertDialog(string message) =>
+            System.Windows.MessageBox.Show(global::MyCAD.AutoCAD.Compat.MyCadCompatRuntime.PresentText(message), "MyCAD");
         public static bool? ShowModalWindow(System.Windows.Window window)
         {
             if (MainWindow != null && window.Owner == null) window.Owner = MainWindow;

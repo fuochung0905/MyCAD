@@ -155,7 +155,7 @@ namespace MyCAD.CSharp
             var frame = new Border
             {
                 BorderThickness = new Thickness(2),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(43, 48, 56)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(52, 80, 108)),
                 Child = host,
                 Margin = new Thickness(1)
             };
@@ -177,8 +177,8 @@ namespace MyCAD.CSharp
             for (int i = 0; i < _viewports.Count; i++)
             {
                 _viewports[i].Frame.BorderBrush = i == _activeIndex
-                    ? new SolidColorBrush(Color.FromRgb(0, 152, 255))
-                    : new SolidColorBrush(Color.FromRgb(43, 48, 56));
+                    ? new SolidColorBrush(Color.FromRgb(81, 146, 205))
+                    : new SolidColorBrush(Color.FromRgb(52, 80, 108));
             }
             if (_viewports.Count > 0)
                 ActiveViewportChanged?.Invoke(_viewports[_activeIndex].Host);

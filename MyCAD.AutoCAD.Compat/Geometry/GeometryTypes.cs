@@ -195,29 +195,35 @@ namespace Autodesk.AutoCAD.Geometry
                 toX.Z, toY.Z, toZ.Z, toOrigin.Z,
                 0,0,0,1
             });
-            var fromInv = new Matrix3d(new double[] {
-                fromX.X, fromX.Y, fromX.Z, -(fromX.X*fromOrigin.X + fromX.Y*fromOrigin.Y + fromX.Z*fromOrigin.Z),
-                fromY.X, fromY.Y, fromY.Z, -(fromY.X*fromOrigin.X + fromY.Y*fromOrigin.Y + fromY.Z*fromOrigin.Z),
-                fromZ.X, fromZ.Y, fromZ.Z, -(fromZ.X*fromOrigin.X + fromZ.Y*fromOrigin.Y + fromZ.Z*fromOrigin.Z),
+            var from = new Matrix3d(new double[] {
+                fromX.X, fromY.X, fromZ.X, fromOrigin.X,
+                fromX.Y, fromY.Y, fromZ.Y, fromOrigin.Y,
+                fromX.Z, fromY.Z, fromZ.Z, fromOrigin.Z,
                 0,0,0,1
             });
-            return toMat * fromInv;
+            return toMat * from.Inverse();
         }
 
         public Matrix3d PreMultiplyBy(Matrix3d left) => left * this;
         public Matrix3d PostMultiplyBy(Matrix3d right) => this * right;
         public Matrix3d Inverse()
         {
-            // Orthogonal + translation fast inverse
-            double tx = -(_m[0]*_m[3] + _m[4]*_m[7] + _m[8]*_m[11]);
-            double ty = -(_m[1]*_m[3] + _m[5]*_m[7] + _m[9]*_m[11]);
-            double tz = -(_m[2]*_m[3] + _m[6]*_m[7] + _m[10]*_m[11]);
-            return new(new double[] {
-                _m[0], _m[4], _m[8], tx,
-                _m[1], _m[5], _m[9], ty,
-                _m[2], _m[6], _m[10], tz,
-                0, 0, 0, 1
-            });
+            var x = new Vector3d(_m[0], _m[4], _m[8]);
+            var y = new Vector3d(_m[1], _m[5], _m[9]);
+            var z = new Vector3d(_m[2], _m[6], _m[10]);
+            var r0 = y.CrossProduct(z);
+            var r1 = z.CrossProduct(x);
+            var r2 = x.CrossProduct(y);
+            double determinant = x.DotProduct(r0);
+            if (!double.IsFinite(determinant) || determinant == 0)
+                throw new Autodesk.AutoCAD.Runtime.Exception(Autodesk.AutoCAD.Runtime.ErrorStatus.InvalidInput, "The matrix is singular.");
+            var t = new Vector3d(_m[3], _m[7], _m[11]);
+            r0 /= determinant;
+            r1 /= determinant;
+            r2 /= determinant;
+            return new([r0.X, r0.Y, r0.Z, -r0.DotProduct(t),
+                        r1.X, r1.Y, r1.Z, -r1.DotProduct(t),
+                        r2.X, r2.Y, r2.Z, -r2.DotProduct(t), 0, 0, 0, 1]);
         }
 
         public Point3d TransformPoint(Point3d p) => new(
@@ -251,10 +257,18 @@ namespace Autodesk.AutoCAD.Geometry
             : this(origin, xAxis.CrossProduct(yAxis)) { }
         public CoordinateSystem3d GetCoordinateSystem()
         {
-            var x = Normal.GetPerpendicularVector();
+            var reference = Math.Abs(Normal.X) < 1.0 / 64 && Math.Abs(Normal.Y) < 1.0 / 64
+                ? Vector3d.YAxis : Vector3d.ZAxis;
+            var x = reference.CrossProduct(Normal).GetNormal();
             var y = Normal.CrossProduct(x).GetNormal();
             return new CoordinateSystem3d(PointOnPlane, x, y);
         }
+    }
+
+    public sealed class Point3dCollection : System.Collections.Generic.List<Point3d>
+    {
+        public Point3dCollection() { }
+        public Point3dCollection(System.Collections.Generic.IEnumerable<Point3d> items) : base(items) { }
     }
 
     public sealed class IntegerCollection : System.Collections.Generic.List<int>

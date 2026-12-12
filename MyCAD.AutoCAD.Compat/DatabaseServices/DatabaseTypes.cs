@@ -60,8 +60,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public long OldIdPtr { get; }
         public Handle Handle => new(OldIdPtr);
         public bool IsNull => OldIdPtr == 0;
-        public bool IsValid => OldIdPtr != 0;
-        public bool IsErased => false;
+        public bool IsValid => OldIdPtr != 0 && (Database == null || Database.TryGetObject(this) != null);
+        public bool IsErased => Database?.TryGetObject(this)?.IsErased ?? false;
         public Database? Database { get; }
 
         public ObjectId(long id, Database? db = null) { OldIdPtr = id; Database = db; }
@@ -120,7 +120,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public class DBObject : Drawable
     {
         private static long _nextId = 1;
-        internal long InternalId { get; } = System.Threading.Interlocked.Increment(ref _nextId);
+        internal long InternalId { get; private set; } = System.Threading.Interlocked.Increment(ref _nextId);
         public ObjectId ObjectId { get; internal set; }
         public ObjectId OwnerId { get; internal set; }
         public Handle Handle => ObjectId.Handle;
@@ -135,15 +135,35 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public ResultBuffer? GetXDataForApplication(string appName) => XData;
         public void CreateExtensionDictionary()
         {
-            if (ExtensionDictionary.IsNull)
-                ExtensionDictionary = new ObjectId(InternalId * 100000L + 1, Database);
+            if (!ExtensionDictionary.IsNull) return;
+            var db = Database ?? Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument?.Database;
+            var dict = new DBDictionary { Database = db };
+            ExtensionDictionary = db != null ? db.RegisterObject(dict) : new ObjectId(dict.InternalId);
         }
         public void ReleaseExtensionDictionary() => ExtensionDictionary = ObjectId.Null;
-        public void Erase() => IsErased = true;
-        public void Erase(bool erasing) => IsErased = erasing;
-        public void UpgradeOpen() => IsWriteEnabled = true;
+        public void Erase() => Erase(true);
+        public void Erase(bool erasing)
+        {
+            IsErased = erasing;
+            Transaction.Current?.TrackWrite(this);
+        }
+        public void UpgradeOpen()
+        {
+            IsWriteEnabled = true;
+            Transaction.Current?.TrackWrite(this);
+        }
         public void DowngradeOpen() => IsWriteEnabled = false;
-        public virtual DBObject Clone() => (DBObject)MemberwiseClone();
+        public virtual DBObject Clone()
+        {
+            var copy = (DBObject)MemberwiseClone();
+            copy.InternalId = System.Threading.Interlocked.Increment(ref _nextId);
+            copy.ObjectId = ObjectId.Null;
+            copy.OwnerId = ObjectId.Null;
+            copy.Database = null;
+            copy.IsErased = false;
+            copy.IsWriteEnabled = true;
+            return copy;
+        }
     }
 
     public abstract class Entity : DBObject
@@ -172,17 +192,98 @@ namespace Autodesk.AutoCAD.DatabaseServices
         }
     }
 
+    internal static class CurveFrame
+    {
+        internal static (Vector3d X, Vector3d Y) Axes(Vector3d normal)
+        {
+            var n = normal.GetNormal();
+            var reference = Math.Abs(n.X) < 1.0 / 64 && Math.Abs(n.Y) < 1.0 / 64
+                ? Vector3d.YAxis : Vector3d.ZAxis;
+            var x = reference.CrossProduct(n).GetNormal();
+            return (x, n.CrossProduct(x));
+        }
+
+        internal static Point3d Point(Point3d center, Vector3d normal, double radius, double angle)
+        {
+            var (x, y) = Axes(normal);
+            return center + radius * (Math.Cos(angle) * x + Math.Sin(angle) * y);
+        }
+
+        internal static double Angle(Vector3d direction, Vector3d normal)
+        {
+            var (x, y) = Axes(normal);
+            double angle = Math.Atan2(direction.DotProduct(y), direction.DotProduct(x));
+            return angle < 0 ? angle + Math.Tau : angle;
+        }
+
+        internal static double Sweep(double start, double end)
+        {
+            double sweep = end - start;
+            return sweep < 0 ? (sweep % Math.Tau + Math.Tau) % Math.Tau : sweep;
+        }
+
+        internal static Extents3d Extents(IEnumerable<Point3d> points)
+        {
+            using var iterator = points.GetEnumerator();
+            if (!iterator.MoveNext()) return new(Point3d.Origin, Point3d.Origin);
+            var result = new Extents3d(iterator.Current, iterator.Current);
+            while (iterator.MoveNext()) result.AddPoint(iterator.Current);
+            return result;
+        }
+
+        internal static Extents3d ArcExtents(Point3d center, Vector3d normal, double radius, double start, double sweep)
+        {
+            var (x, y) = Axes(normal);
+            var points = new List<Point3d>
+            {
+                Point(center, normal, radius, start),
+                Point(center, normal, radius, start + sweep)
+            };
+            var maxima = new[] { Math.Atan2(y.X, x.X), Math.Atan2(y.Y, x.Y), Math.Atan2(y.Z, x.Z) };
+            foreach (double maximum in maxima)
+            {
+                foreach (double angle in new[] { maximum, maximum + Math.PI })
+                {
+                    if (((angle - start) % Math.Tau + Math.Tau) % Math.Tau <= sweep)
+                        points.Add(Point(center, normal, radius, angle));
+                }
+            }
+            return Extents(points);
+        }
+
+        internal static (Vector3d Normal, double Scale) TransformedPlane(Vector3d normal, Matrix3d transform, bool circular)
+        {
+            var (x, y) = Axes(normal);
+            x = x.TransformBy(transform);
+            y = y.TransformBy(transform);
+            double scale = x.Length;
+            var nextNormal = x.CrossProduct(y).GetNormal();
+            if (nextNormal.IsZeroLength() || (circular &&
+                (Math.Abs(scale - y.Length) > scale * 1e-9 || Math.Abs(x.DotProduct(y)) > scale * scale * 1e-9)))
+                throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.InvalidInput, "The transform does not preserve the curve type.");
+            return (nextNormal, scale);
+        }
+    }
+
     public abstract class Curve : Entity
     {
         public virtual Point3d StartPoint { get; set; }
         public virtual Point3d EndPoint { get; set; }
         public virtual bool Closed { get; set; }
         public virtual double Area => 0;
-        public virtual double GetDistanceAtParameter(double param) => 0;
-        public virtual Point3d GetPointAtDist(double dist) => StartPoint;
+        public abstract double GetDistanceAtParameter(double param);
+        public abstract Point3d GetPointAtDist(double dist);
         public virtual double EndParam => 1.0;
         public virtual double StartParam => 0.0;
-        public virtual DBObjectCollection GetOffsetCurves(double offsetDist) => new();
+        public virtual DBObjectCollection GetOffsetCurves(double offsetDist) =>
+            throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NotApplicable, "Offset is unavailable for this curve type.");
+
+        protected static double InRange(double value, double min, double max)
+        {
+            if (!double.IsFinite(value) || value < min - 1e-9 || value > max + 1e-9)
+                throw new ArgumentOutOfRangeException(nameof(value));
+            return Math.Clamp(value, min, max);
+        }
     }
 
     public sealed class Line : Curve
@@ -192,11 +293,19 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public Vector3d Delta => EndPoint - StartPoint;
         public Line() { }
         public Line(Point3d start, Point3d end) { StartPoint = start; EndPoint = end; }
-        public override Extents3d GeometricExtents => new(
-            new Point3d(Math.Min(StartPoint.X, EndPoint.X), Math.Min(StartPoint.Y, EndPoint.Y), Math.Min(StartPoint.Z, EndPoint.Z)),
-            new Point3d(Math.Max(StartPoint.X, EndPoint.X), Math.Max(StartPoint.Y, EndPoint.Y), Math.Max(StartPoint.Z, EndPoint.Z)));
+        public override Extents3d GeometricExtents => CurveFrame.Extents([StartPoint, EndPoint]);
+        public override double GetDistanceAtParameter(double param) => InRange(param, 0, 1) * Length;
+        public override Point3d GetPointAtDist(double dist) => StartPoint + Delta.GetNormal() * InRange(dist, 0, Length);
+
+        public override DBObjectCollection GetOffsetCurves(double offsetDist)
+        {
+            var offset = Delta.CrossProduct(Normal).GetNormal() * offsetDist;
+            return new() { new Line(StartPoint + offset, EndPoint + offset) { Normal = Normal } };
+        }
+
         public override void TransformBy(Matrix3d transform)
         {
+            Normal = CurveFrame.TransformedPlane(Normal, transform, circular: false).Normal;
             StartPoint = StartPoint.TransformBy(transform);
             EndPoint = EndPoint.TransformBy(transform);
         }
@@ -207,14 +316,30 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public Point3d Center { get; set; }
         public Vector3d Normal { get; set; } = Vector3d.ZAxis;
         public double Radius { get; set; }
-        public double Diameter { get => Radius * 2.0; set => Radius = value * 0.5; }
+        public double Diameter { get => Radius * 2; set => Radius = value * 0.5; }
         public override double Area => Math.PI * Radius * Radius;
+        public override bool Closed { get => true; set => throw new NotSupportedException(); }
+        public override Point3d StartPoint { get => GetPointAtDist(0); set => throw new NotSupportedException(); }
+        public override Point3d EndPoint { get => StartPoint; set => throw new NotSupportedException(); }
+        public override double EndParam => Math.Tau;
         public Circle() { }
-        public Circle(Point3d center, Vector3d normal, double radius) { Center = center; Normal = normal; Radius = radius; }
-        public override Extents3d GeometricExtents => new(
-            new Point3d(Center.X - Radius, Center.Y - Radius, Center.Z),
-            new Point3d(Center.X + Radius, Center.Y + Radius, Center.Z));
-        public override void TransformBy(Matrix3d transform) { Center = Center.TransformBy(transform); }
+        public Circle(Point3d center, Vector3d normal, double radius) { Center = center; Normal = normal.GetNormal(); Radius = radius; }
+
+        public override Extents3d GeometricExtents => CurveFrame.ArcExtents(Center, Normal, Radius, 0, Math.Tau);
+        public override double GetDistanceAtParameter(double param) => InRange(param, 0, Math.Tau) * Radius;
+        public override Point3d GetPointAtDist(double dist) =>
+            CurveFrame.Point(Center, Normal, Radius, InRange(dist, 0, Math.Tau * Radius) / Radius);
+
+        public override DBObjectCollection GetOffsetCurves(double offsetDist) =>
+            Radius + offsetDist > 0 ? new() { new Circle(Center, Normal, Radius + offsetDist) } : new();
+
+        public override void TransformBy(Matrix3d transform)
+        {
+            var (normal, scale) = CurveFrame.TransformedPlane(Normal, transform, circular: true);
+            Center = Center.TransformBy(transform);
+            Normal = normal;
+            Radius *= scale;
+        }
     }
 
     public sealed class Arc : Curve
@@ -224,44 +349,176 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public double Radius { get; set; }
         public double StartAngle { get; set; }
         public double EndAngle { get; set; }
+        public double TotalAngle => CurveFrame.Sweep(StartAngle, EndAngle);
+        public double Length => TotalAngle * Radius;
+        public override double Area => 0.5 * Radius * Radius * (TotalAngle - Math.Sin(TotalAngle));
+        public override double StartParam => StartAngle;
+        public override double EndParam => StartAngle + TotalAngle;
+        public override Point3d StartPoint
+        {
+            get => CurveFrame.Point(Center, Normal, Radius, StartAngle);
+            set => StartAngle = CurveFrame.Angle(value - Center, Normal);
+        }
+        public override Point3d EndPoint
+        {
+            get => CurveFrame.Point(Center, Normal, Radius, EndAngle);
+            set => EndAngle = CurveFrame.Angle(value - Center, Normal);
+        }
+
         public Arc() { }
         public Arc(Point3d center, double radius, double startAngle, double endAngle)
             : this(center, Vector3d.ZAxis, radius, startAngle, endAngle) { }
         public Arc(Point3d center, Vector3d normal, double radius, double startAngle, double endAngle)
-        { Center = center; Normal = normal; Radius = radius; StartAngle = startAngle; EndAngle = endAngle; }
-        public override void TransformBy(Matrix3d transform) { Center = Center.TransformBy(transform); }
+        { Center = center; Normal = normal.GetNormal(); Radius = radius; StartAngle = startAngle; EndAngle = endAngle; }
+
+        public override Extents3d GeometricExtents => CurveFrame.ArcExtents(Center, Normal, Radius, StartAngle, TotalAngle);
+        public override double GetDistanceAtParameter(double param) => (InRange(param, StartParam, EndParam) - StartParam) * Radius;
+        public override Point3d GetPointAtDist(double dist) =>
+            CurveFrame.Point(Center, Normal, Radius, StartAngle + InRange(dist, 0, Length) / Radius);
+
+        public override DBObjectCollection GetOffsetCurves(double offsetDist) =>
+            Radius + offsetDist > 0 ? new() { new Arc(Center, Normal, Radius + offsetDist, StartAngle, EndAngle) } : new();
+
+        public override void TransformBy(Matrix3d transform)
+        {
+            var (normal, scale) = CurveFrame.TransformedPlane(Normal, transform, circular: true);
+            double sweep = TotalAngle;
+            Point3d start = StartPoint.TransformBy(transform);
+            Center = Center.TransformBy(transform);
+            Normal = normal;
+            Radius *= scale;
+            StartAngle = CurveFrame.Angle(start - Center, Normal);
+            EndAngle = StartAngle + sweep;
+        }
     }
 
     public sealed class Polyline : Curve
     {
-        private readonly List<(Point2d Pt, double Bulge, double StartW, double EndW)> _verts = new();
+        private List<(Point2d Pt, double Bulge, double StartW, double EndW)> _verts = new();
         public int NumberOfVertices => _verts.Count;
+        internal int SegmentCount => Math.Max(0, _verts.Count - (Closed ? 0 : 1));
         public double Elevation { get; set; }
         public Vector3d Normal { get; set; } = Vector3d.ZAxis;
         public double ConstantWidth { get; set; }
-        public double Length
+        public double Length => GetDistanceAtParameter(EndParam);
+        public override double EndParam => SegmentCount;
+        public override Point3d StartPoint { get => _verts.Count == 0 ? default : GetPoint3dAt(0); set => throw new NotSupportedException(); }
+        public override Point3d EndPoint { get => _verts.Count == 0 ? default : GetPoint3dAt(Closed ? 0 : _verts.Count - 1); set => throw new NotSupportedException(); }
+
+        public void AddVertexAt(int index, Point2d pt, double bulge, double startWidth, double endWidth)
+            => _verts.Insert(index, (pt, bulge, startWidth, endWidth));
+        public Point2d GetPoint2dAt(int index) => _verts[index].Pt;
+        public Point3d GetPoint3dAt(int index)
+        {
+            var (x, y) = CurveFrame.Axes(Normal);
+            var p = _verts[index].Pt;
+            return Point3d.Origin + x * p.X + y * p.Y + Normal.GetNormal() * Elevation;
+        }
+        public double GetBulgeAt(int index) => _verts[index].Bulge;
+        public double GetStartWidthAt(int index) => _verts[index].StartW;
+        public double GetEndWidthAt(int index) => _verts[index].EndW;
+        public void SetBulgeAt(int index, double bulge) => _verts[index] = (_verts[index].Pt, bulge, _verts[index].StartW, _verts[index].EndW);
+
+        private Curve Segment(int index)
+        {
+            var start = GetPoint3dAt(index);
+            var end = GetPoint3dAt((index + 1) % _verts.Count);
+            double bulge = GetBulgeAt(index);
+            var chord = end - start;
+            if (bulge == 0 || chord.IsZeroLength()) return new Line(start, end) { Normal = Normal };
+            var normal = bulge < 0 ? -Normal.GetNormal() : Normal.GetNormal();
+            double magnitude = Math.Abs(bulge);
+            var center = start + chord * 0.5 + normal.CrossProduct(chord) * ((1 - magnitude * magnitude) / (4 * magnitude));
+            double startAngle = CurveFrame.Angle(start - center, normal);
+            return new Arc(center, normal, start.DistanceTo(center), startAngle, startAngle + 4 * Math.Atan(magnitude));
+        }
+
+        public override double Area
         {
             get
             {
-                double sum = 0;
-                for (int i = 1; i < _verts.Count; i++) sum += _verts[i - 1].Pt.GetDistanceTo(_verts[i].Pt);
-                if (Closed && _verts.Count > 1) sum += _verts[^1].Pt.GetDistanceTo(_verts[0].Pt);
-                return sum;
+                double area = 0;
+                for (int i = 0; i < _verts.Count; i++)
+                {
+                    var a = _verts[i].Pt;
+                    var b = _verts[(i + 1) % _verts.Count].Pt;
+                    area += (a.X * b.Y - a.Y * b.X) * 0.5;
+                    if (i < SegmentCount && GetBulgeAt(i) != 0)
+                        area += Math.Sign(GetBulgeAt(i)) * Segment(i).Area;
+                }
+                return Math.Abs(area);
             }
         }
-        public void AddVertexAt(int index, Point2d pt, double bulge, double startWidth, double endWidth)
-            => _verts.Insert(Math.Clamp(index, 0, _verts.Count), (pt, bulge, startWidth, endWidth));
-        public Point2d GetPoint2dAt(int index) => _verts[index].Pt;
-        public Point3d GetPoint3dAt(int index) => new(_verts[index].Pt.X, _verts[index].Pt.Y, Elevation);
-        public double GetBulgeAt(int index) => _verts[index].Bulge;
-        public void SetBulgeAt(int index, double bulge) => _verts[index] = (_verts[index].Pt, bulge, _verts[index].StartW, _verts[index].EndW);
+
+        public override double GetDistanceAtParameter(double param)
+        {
+            param = InRange(param, 0, EndParam);
+            double distance = 0;
+            for (int i = 0; i < param; i++)
+            {
+                using var segment = Segment(i);
+                double fraction = Math.Min(1, param - i);
+                double segmentParam = segment.StartParam + (segment.EndParam - segment.StartParam) * fraction;
+                distance += segment.GetDistanceAtParameter(segmentParam);
+            }
+            return distance;
+        }
+
+        public override Point3d GetPointAtDist(double dist)
+        {
+            if (dist < 0 || !double.IsFinite(dist)) throw new ArgumentOutOfRangeException(nameof(dist));
+            for (int i = 0; i < SegmentCount; i++)
+            {
+                using var segment = Segment(i);
+                double length = segment.GetDistanceAtParameter(segment.EndParam);
+                if (dist <= length) return segment.GetPointAtDist(dist);
+                dist -= length;
+            }
+            InRange(dist, 0, 0);
+            return EndPoint;
+        }
+
+        public override Extents3d GeometricExtents
+        {
+            get
+            {
+                var extents = new Extents3d(StartPoint, StartPoint);
+                for (int i = 0; i < SegmentCount; i++)
+                {
+                    using var segment = Segment(i);
+                    extents.AddExtents(segment.GeometricExtents);
+                }
+                return extents;
+            }
+        }
+
+        public override void Explode(DBObjectCollection pieces)
+        {
+            for (int i = 0; i < SegmentCount; i++)
+                pieces.Add(Segment(i));
+        }
+
+        public override DBObject Clone()
+        {
+            var copy = (Polyline)base.Clone();
+            copy._verts = new(_verts);
+            return copy;
+        }
+
         public override void TransformBy(Matrix3d transform)
         {
+            var (normal, scale) = CurveFrame.TransformedPlane(Normal, transform, _verts.Any(v => v.Bulge != 0));
+            var (x, y) = CurveFrame.Axes(normal);
+            var origin = (Point3d.Origin + Normal.GetNormal() * Elevation).TransformBy(transform);
             for (int i = 0; i < _verts.Count; i++)
             {
-                var p = new Point3d(_verts[i].Pt.X, _verts[i].Pt.Y, Elevation).TransformBy(transform);
-                _verts[i] = (new Point2d(p.X, p.Y), _verts[i].Bulge, _verts[i].StartW, _verts[i].EndW);
+                var p = GetPoint3dAt(i).TransformBy(transform).GetAsVector();
+                var v = _verts[i];
+                _verts[i] = (new Point2d(p.DotProduct(x), p.DotProduct(y)), v.Bulge, v.StartW * scale, v.EndW * scale);
             }
+            Elevation = origin.GetAsVector().DotProduct(normal);
+            Normal = normal;
+            ConstantWidth *= scale;
         }
     }
 
@@ -275,7 +532,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
     public sealed class Polyline3d : Curve, IEnumerable<ObjectId>
     {
         public Poly3dType PolyType { get; set; }
-        public List<Point3d> Vertices { get; } = new();
+        public List<Point3d> Vertices { get; private set; } = new();
+        private List<PolylineVertex3d> _vertexObjects = new();
         public Polyline3d() { }
         public Polyline3d(Poly3dType type, Point3dCollection vertices, bool closed)
         {
@@ -283,11 +541,71 @@ namespace Autodesk.AutoCAD.DatabaseServices
             Closed = closed;
             if (vertices != null) Vertices.AddRange(vertices);
         }
+
+        public override Point3d StartPoint { get => Vertices.Count == 0 ? default : Vertices[0]; set => throw new NotSupportedException(); }
+        public override Point3d EndPoint { get => Vertices.Count == 0 ? default : Vertices[Closed ? 0 : Vertices.Count - 1]; set => throw new NotSupportedException(); }
+        public override double EndParam => Math.Max(0, Vertices.Count - (Closed ? 0 : 1));
+        public override Extents3d GeometricExtents => CurveFrame.Extents(Vertices);
+
+        public override double GetDistanceAtParameter(double param)
+        {
+            param = InRange(param, 0, EndParam);
+            double distance = 0;
+            for (int i = 0; i < param; i++)
+                distance += Vertices[i].DistanceTo(Vertices[(i + 1) % Vertices.Count]) * Math.Min(1, param - i);
+            return distance;
+        }
+
+        public override Point3d GetPointAtDist(double dist)
+        {
+            if (!double.IsFinite(dist) || dist < 0) throw new ArgumentOutOfRangeException(nameof(dist));
+            for (int i = 0; i < EndParam; i++)
+            {
+                var vector = Vertices[(i + 1) % Vertices.Count] - Vertices[i];
+                if (dist <= vector.Length) return Vertices[i] + vector.GetNormal() * dist;
+                dist -= vector.Length;
+            }
+            InRange(dist, 0, 0);
+            return EndPoint;
+        }
+
+        public override void Explode(DBObjectCollection pieces)
+        {
+            for (int i = 0; i < EndParam; i++)
+                pieces.Add(new Line(Vertices[i], Vertices[(i + 1) % Vertices.Count]));
+        }
+
+        public override DBObject Clone()
+        {
+            var copy = (Polyline3d)base.Clone();
+            copy.Vertices = new(Vertices);
+            copy._vertexObjects = new();
+            return copy;
+        }
+
         public override void TransformBy(Matrix3d transform)
         {
-            for (int i = 0; i < Vertices.Count; i++) Vertices[i] = Vertices[i].TransformBy(transform);
+            for (int i = 0; i < Vertices.Count; i++)
+            {
+                Vertices[i] = Vertices[i].TransformBy(transform);
+                if (i < _vertexObjects.Count) _vertexObjects[i].Position = Vertices[i];
+            }
         }
-        public IEnumerator<ObjectId> GetEnumerator() { yield break; }
+
+        public IEnumerator<ObjectId> GetEnumerator()
+        {
+            if (Database == null) yield break;
+            for (int i = 0; i < Vertices.Count; i++)
+            {
+                if (i == _vertexObjects.Count)
+                {
+                    var vertex = new PolylineVertex3d(Vertices[i]) { OwnerId = ObjectId };
+                    Database.RegisterObject(vertex);
+                    _vertexObjects.Add(vertex);
+                }
+                yield return _vertexObjects[i].ObjectId;
+            }
+        }
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
@@ -319,13 +637,6 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public override void TransformBy(Matrix3d transform) { Location = Location.TransformBy(transform); }
     }
 
-    public sealed class Region : Entity
-    {
-        public double Area { get; set; }
-        public void BooleanOperation(BooleanOperationType op, Region other) { }
-        public static DBObjectCollection CreateFromCurves(DBObjectCollection curves) => new();
-    }
-
     public sealed class DBPoint : Entity
     {
         public Point3d Position { get; set; }
@@ -333,59 +644,19 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public DBPoint(Point3d pos) => Position = pos;
     }
 
-    public sealed class Solid3d : Entity
-    {
-        public double BoxDx { get; private set; }
-        public double BoxDy { get; private set; }
-        public double BoxDz { get; private set; }
-        public Matrix3d TransformMatrix { get; private set; } = Matrix3d.Identity;
-        public string PrimitiveKind { get; private set; } = "Box";
-        public double MassVolume => Math.Abs(BoxDx * BoxDy * BoxDz);
-        public bool IsNull => false;
-        public Solid3dMassProperties MassProperties => new(MassVolume, GeometricExtents);
-
-        public void CreateBox(double xLen, double yLen, double zLen) { PrimitiveKind = "Box"; BoxDx = xLen; BoxDy = yLen; BoxDz = zLen; }
-        public void CreateFrustum(double height, double bottomRadius, double topRadiusX, double topRadiusY)
-        { PrimitiveKind = "Frustum"; BoxDx = bottomRadius * 2; BoxDy = bottomRadius * 2; BoxDz = height; }
-        public void CreateSphere(double radius) { PrimitiveKind = "Sphere"; BoxDx = BoxDy = BoxDz = radius * 2; }
-        public void CreateWedge(double xLen, double yLen, double zLen) { PrimitiveKind = "Wedge"; BoxDx = xLen; BoxDy = yLen; BoxDz = zLen; }
-        public void Extrude(Region region, double height, double taperAngle) { PrimitiveKind = "Extrude"; BoxDz = height; }
-        public void Revolve(Region region, Point3d axisPoint, Vector3d axisDir, double angleOfRevolution) { PrimitiveKind = "Revolve"; }
-        public void BooleanOperation(BooleanOperationType op, Solid3d other) { }
-        public Solid3d? Slice(Plane slicePlane, bool getNegHalf) => (Solid3d)Clone();
-        public Region? GetSection(Plane sectionPlane) => new();
-        public bool CheckInterference(Solid3d other) => false;
-        public override void TransformBy(Matrix3d transform) => TransformMatrix = transform * TransformMatrix;
-        public override Extents3d GeometricExtents
-        {
-            get
-            {
-                var c = TransformMatrix.TransformPoint(Point3d.Origin);
-                double hx = BoxDx * 0.5, hy = BoxDy * 0.5, hz = BoxDz * 0.5;
-                return new Extents3d(new Point3d(c.X - hx, c.Y - hy, c.Z - hz), new Point3d(c.X + hx, c.Y + hy, c.Z + hz));
-            }
-        }
-    }
-
-    public readonly struct Solid3dMassProperties
-    {
-        public double Volume { get; }
-        public Point3d Centroid { get; }
-        public Extents3d Extents { get; }
-        public Solid3dMassProperties(double vol, Extents3d ext)
-        {
-            Volume = vol;
-            Extents = ext;
-            Centroid = new Point3d(
-                (ext.MinPoint.X + ext.MaxPoint.X) * 0.5,
-                (ext.MinPoint.Y + ext.MaxPoint.Y) * 0.5,
-                (ext.MinPoint.Z + ext.MaxPoint.Z) * 0.5);
-        }
-    }
-
     public sealed class BlockReference : Entity
     {
-        public Point3d Position { get; set; }
+        private Point3d _position;
+        public Point3d Position
+        {
+            get => _position;
+            set
+            {
+                if (_blockTransform != null)
+                    _blockTransform = Matrix3d.Displacement(value - _position) * _blockTransform;
+                _position = value;
+            }
+        }
         public ObjectId BlockTableRecord { get; set; }
         public string Name { get; set; } = string.Empty;
         public double Rotation { get; set; }
@@ -393,13 +664,25 @@ namespace Autodesk.AutoCAD.DatabaseServices
         private Matrix3d? _blockTransform;
         public Matrix3d BlockTransform
         {
-            get => _blockTransform ?? Matrix3d.Displacement(Position.GetAsVector());
-            set { _blockTransform = value; Position = value.TransformPoint(Point3d.Origin); }
+            get => _blockTransform ?? Matrix3d.Displacement(Position.GetAsVector())
+                * Matrix3d.Rotation(Rotation, Vector3d.ZAxis, Point3d.Origin)
+                * new Matrix3d([ScaleFactors.X, 0, 0, 0, 0, ScaleFactors.Y, 0, 0, 0, 0, ScaleFactors.Z, 0, 0, 0, 0, 1]);
+            set { _blockTransform = value; _position = value.TransformPoint(Point3d.Origin); }
         }
         public AttributeCollection AttributeCollection { get; } = new();
         public BlockReference() { }
         public BlockReference(Point3d pos, ObjectId btrId) { Position = pos; BlockTableRecord = btrId; }
-        public override void TransformBy(Matrix3d transform) { Position = Position.TransformBy(transform); }
+        public override void TransformBy(Matrix3d transform) => BlockTransform = transform * BlockTransform;
+
+        public override void Explode(DBObjectCollection pieces)
+        {
+            var database = Database ?? Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager.MdiActiveDocument?.Database;
+            if (database?.TryGetObject(BlockTableRecord) is not BlockTableRecord block) return;
+            var transform = BlockTransform * Matrix3d.Displacement(-block.Origin.GetAsVector());
+            foreach (var id in block)
+                if (database.TryGetObject(id) is Entity { IsErased: false } entity)
+                    pieces.Add(entity.GetTransformedCopy(transform));
+        }
     }
 
     public readonly struct Scale3d
@@ -582,6 +865,9 @@ namespace Autodesk.AutoCAD.DatabaseServices
             var ms = new BlockTableRecord { Name = BlockTableRecord.ModelSpace, Database = db };
             ModelSpaceId = db.RegisterObject(ms);
             _records[BlockTableRecord.ModelSpace] = ModelSpaceId;
+
+            var ps = new BlockTableRecord { Name = BlockTableRecord.PaperSpace, Database = db };
+            _records[BlockTableRecord.PaperSpace] = db.RegisterObject(ps);
         }
     }
 
@@ -595,6 +881,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public ObjectId AppendEntity(Entity entity)
         {
             var id = Database?.RegisterObject(entity) ?? new ObjectId(entity.InternalId);
+            entity.OwnerId = ObjectId;
             _entities.Add(id);
             return id;
         }
@@ -636,19 +923,19 @@ namespace Autodesk.AutoCAD.DatabaseServices
 
     public sealed class LinetypeTableRecord : SymbolTableRecord { }
 
-    public sealed class RegappTable : SymbolTable
+    public class RegappTable : SymbolTable
     {
         public RegappTable(Database db) { Database = db; }
     }
 
-    public sealed class RegappTableRecord : SymbolTableRecord { }
+    public class RegappTableRecord : SymbolTableRecord { }
 
-    public sealed class RegAppTable : SymbolTable
+    public sealed class RegAppTable : RegappTable
     {
-        public RegAppTable(Database db) { Database = db; }
+        public RegAppTable(Database db) : base(db) { }
     }
 
-    public sealed class RegAppTableRecord : SymbolTableRecord { }
+    public sealed class RegAppTableRecord : RegappTableRecord { }
 
     public sealed class PolyFaceMesh : Entity { }
     public sealed class PolygonMesh : Entity { }
@@ -656,6 +943,45 @@ namespace Autodesk.AutoCAD.DatabaseServices
     {
         public Point3dCollection Vertices { get; } = new();
         public Int32Collection FaceArray { get; } = new();
+        public int SubdivisionLevel { get; private set; }
+        public override Extents3d GeometricExtents => CurveFrame.Extents(Vertices);
+
+        public void SetSubDMesh(Point3dCollection vertices, Int32Collection faceArray, int subdivisionLevel)
+        {
+            ArgumentNullException.ThrowIfNull(vertices);
+            ArgumentNullException.ThrowIfNull(faceArray);
+            if (subdivisionLevel < 0) throw new ArgumentOutOfRangeException(nameof(subdivisionLevel));
+            var points = vertices.ToArray();
+            var faces = faceArray.ToArray();
+            for (int i = 0; i < faces.Length;)
+            {
+                int count = faces[i++];
+                if (count < 3 || count > faces.Length - i) throw new ArgumentException("Invalid mesh face.", nameof(faceArray));
+                for (int j = 0; j < count; j++, i++)
+                    if (faces[i] < 0 || faces[i] >= points.Length)
+                        throw new ArgumentException("Mesh vertex index is out of range.", nameof(faceArray));
+            }
+            Vertices.Clear();
+            Vertices.AddRange(points);
+            FaceArray.Clear();
+            FaceArray.AddRange(faces);
+            SubdivisionLevel = subdivisionLevel;
+        }
+
+        public Solid3d ConvertToSolid(bool convertAsSmooth, bool optimize)
+        {
+            if (convertAsSmooth || SubdivisionLevel > 0)
+                throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NotApplicable, "Smooth subdivision conversion is unavailable.");
+            var vertices = Vertices.SelectMany(global::MyCAD.AutoCAD.Compat.OcctNative.Coordinates).ToArray();
+            var shape = global::MyCAD.AutoCAD.Compat.OcctNative.cad_occt_solid_from_mesh(vertices, Vertices.Count,
+                FaceArray.ToArray(), FaceArray.Count, optimize ? 1 : 0);
+            return Solid3d.FromShape(global::MyCAD.AutoCAD.Compat.OcctNative.Require(shape, "closed mesh conversion"));
+        }
+
+        public override void TransformBy(Matrix3d transform)
+        {
+            for (int i = 0; i < Vertices.Count; i++) Vertices[i] = Vertices[i].TransformBy(transform);
+        }
     }
     public sealed class Leader : Entity { }
     public sealed class MLeader : Entity { }
@@ -780,7 +1106,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
         internal BlockTable BlockTable { get; }
         internal LayerTable LayerTable { get; }
         internal LinetypeTable LinetypeTable { get; }
-        internal RegappTable RegappTable { get; }
+        internal RegAppTable RegappTable { get; }
         internal DBDictionary NamedObjectsDict { get; }
 
         public Database(bool buildDefaultDrawing = true, bool noDocument = false)
@@ -792,7 +1118,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
             LayerTableId = RegisterObject(LayerTable);
             LinetypeTable = new LinetypeTable(this);
             LinetypeTableId = RegisterObject(LinetypeTable);
-            RegappTable = new RegappTable(this);
+            Clayer = LayerTable["0"];
+            RegappTable = new RegAppTable(this);
             RegappTableId = RegisterObject(RegappTable);
             NamedObjectsDict = new DBDictionary { Database = this };
             NamedObjectsDictionaryId = RegisterObject(NamedObjectsDict);
@@ -822,12 +1149,20 @@ namespace Autodesk.AutoCAD.DatabaseServices
 
         public void DeepCloneObjects(ObjectIdCollection identifiers, ObjectId ownerId, IdMapping idMap, bool deferXlation)
         {
-            foreach (var id in identifiers)
+            var destination = ownerId.Database ?? this;
+            if (destination.TryGetObject(ownerId) is not BlockTableRecord owner)
+                throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.InvalidInput, "The clone destination must be a block record.");
+            foreach (var id in identifiers.Distinct())
             {
-                if (_objects.TryGetValue(id.OldIdPtr, out var obj))
+                if (TryGetObject(id) is Entity { IsErased: false } source)
                 {
-                    var clone = obj.Clone();
-                    var newId = RegisterObject(clone);
+                    if (destination != this && source is BlockReference)
+                        throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NotApplicable, "Cloning block definitions between drawings is unavailable.");
+                    if (destination != this && !destination.LayerTable.Has(source.Layer) && LayerTable.Has(source.Layer))
+                        destination.LayerTable.Add((LayerTableRecord)TryGetObject(LayerTable[source.Layer])!.Clone());
+                    var clone = (Entity)source.Clone();
+                    if (destination != this) clone.ReleaseExtensionDictionary();
+                    var newId = owner.AppendEntity(clone);
                     idMap[id] = new IdPair(id, newId, true);
                 }
             }
@@ -839,12 +1174,39 @@ namespace Autodesk.AutoCAD.DatabaseServices
                 LinetypeTable.Add(new LinetypeTableRecord { Name = lineTypeName, Database = this });
         }
 
-        public void ReadDwgFile(string fileName, FileOpenMode mode, bool allowCPConversion, string? password) => Filename = fileName;
+        public void ReadDwgFile(string fileName, FileOpenMode mode, bool allowCPConversion, string? password)
+        {
+            if (!string.IsNullOrEmpty(password))
+                throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NotApplicable, "Password-protected drawings are unavailable.");
+            DrawingFile.Read(this, fileName);
+            Filename = fileName;
+        }
         public void CloseInput(bool closeFile) { }
-        public void DxfOut(string fileName, int precision, DwgVersion version) { }
-        public void DxfOut(string fileName, int precision, bool saveThumbnailImage) { }
-        public Database Wblock(ObjectIdCollection outObjIds, Point3d basePoint) => new();
-        public void Wblock(Database outputDb, ObjectIdCollection outObjIds, Point3d basePoint, DuplicateRecordCloning drc) { }
+        public void DxfOut(string fileName, int precision, DwgVersion version) => DrawingFile.Write(this, fileName, version);
+        public void DxfOut(string fileName, int precision, bool saveThumbnailImage) => DxfOut(fileName, precision, DwgVersion.Current);
+        public Database Wblock(ObjectIdCollection outObjIds, Point3d basePoint)
+        {
+            var output = new Database { Insunits = Insunits };
+            try
+            {
+                Wblock(output, outObjIds, basePoint, DuplicateRecordCloning.Ignore);
+                return output;
+            }
+            catch
+            {
+                output.Dispose();
+                throw;
+            }
+        }
+
+        public void Wblock(Database outputDb, ObjectIdCollection outObjIds, Point3d basePoint, DuplicateRecordCloning drc)
+        {
+            var mapping = new IdMapping();
+            WblockCloneObjects(outObjIds, outputDb.BlockTable.ModelSpaceId, mapping, drc, false);
+            var transform = Matrix3d.Displacement(-basePoint.GetAsVector());
+            foreach (IdPair pair in mapping)
+                if (outputDb.TryGetObject(pair.Value) is Entity entity) entity.TransformBy(transform);
+        }
         public void WblockCloneObjects(ObjectIdCollection identifiers, ObjectId ownerId, IdMapping idMap, DuplicateRecordCloning drc, bool deferXlation)
             => DeepCloneObjects(identifiers, ownerId, idMap, deferXlation);
         public void Purge(ObjectIdCollection ids) { }
@@ -867,16 +1229,31 @@ namespace Autodesk.AutoCAD.DatabaseServices
         internal static Transaction? Current;
 
         private readonly Database _db;
+        private readonly Transaction? _parent;
         internal List<DBObject> AddedObjects { get; } = new();
+        internal HashSet<ObjectId> WrittenObjects { get; } = new();
 
         public Transaction(Database db)
         {
             _db = db;
+            _parent = Current;
             Current = this;
         }
 
         public DBObject GetObject(ObjectId id, OpenMode mode, bool openErased = false)
-            => _db.TryGetObject(id) ?? throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NullObjectId);
+        {
+            var obj = _db.TryGetObject(id) ?? throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.NullObjectId);
+            if (obj.IsErased && !openErased) throw new Autodesk.AutoCAD.Runtime.Exception(ErrorStatus.WasErased);
+            obj.IsWriteEnabled = mode == OpenMode.ForWrite || WrittenObjects.Contains(id);
+            if (mode == OpenMode.ForWrite) TrackWrite(obj);
+            return obj;
+        }
+
+        internal void TrackWrite(DBObject obj)
+        {
+            if (ReferenceEquals(obj.Database, _db) && !obj.ObjectId.IsNull)
+                WrittenObjects.Add(obj.ObjectId);
+        }
 
         public void AddNewlyCreatedDBObject(DBObject obj, bool add)
         {
@@ -889,14 +1266,17 @@ namespace Autodesk.AutoCAD.DatabaseServices
 
         public void Commit()
         {
-            global::MyCAD.AutoCAD.Compat.MyCadCompatRuntime.Backend?.CommitTransaction(_db, this);
+            if (_parent != null && ReferenceEquals(_parent._db, _db))
+                _parent.WrittenObjects.UnionWith(WrittenObjects);
+            else
+                global::MyCAD.AutoCAD.Compat.MyCadCompatRuntime.Backend?.CommitTransaction(_db, this);
         }
 
         public void Abort() { }
 
         public void Dispose()
         {
-            if (ReferenceEquals(Current, this)) Current = null;
+            if (ReferenceEquals(Current, this)) Current = _parent;
         }
     }
 

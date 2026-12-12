@@ -1,4 +1,5 @@
 using System;
+using MyCAD.CSharp.Presentation;
 using MyCAD.NativeCLI;
 using Xunit;
 
@@ -39,6 +40,59 @@ public class GsViewModelSharingTests
         viewB.ZoomExtents();
         viewB.GetLodStats(out int l0, out int l1, out int l2, out int l3);
         Assert.Equal(2, l0 + l1 + l2 + l3);
+    }
+
+    [Fact]
+    public void LargeLayerVisibilityUpdateKeepsSharedViewsAndIndividualHidesInSync()
+    {
+        const int layerSize = 10_000;
+        var layers = new LayerManager();
+        layers.AddOrUpdate("Roads", 7).IsOff = true;
+        layers.AddOrUpdate("Contours", 7).IsFrozen = true;
+        layers.AddOrUpdate("Labels", 7).IsLocked = true;
+        var nodeLayers = Enumerable.Repeat("roads", layerSize)
+            .Concat(Enumerable.Repeat("CONTOURS", layerSize))
+            .Concat(Enumerable.Repeat("Labels", layerSize)).ToArray();
+        var individuallyHidden = new HashSet<int> { nodeLayers.Length - 1 };
+
+        using var model = new GsModelCLI(GsModelRenderType.Main);
+        using var viewA = new GsViewCLI(IntPtr.Zero, 400, 300);
+        using var viewB = new GsViewCLI(IntPtr.Zero, 400, 300);
+        viewA.AttachModel(model);
+        viewB.AttachModel(model);
+        var shortLine = Line(10);
+        var longLine = Line(200);
+        var meshes = Enumerable.Repeat(longLine, layerSize * 2)
+            .Concat(Enumerable.Repeat(shortLine, layerSize - 1)).Append(longLine).ToArray();
+        model.AddMeshesBatch(meshes);
+        model.Highlight(0, true);
+        model.Highlight(layerSize * 2, true);
+        viewA.Render();
+        viewB.Render();
+        Assert.True(viewA.GetExtents(out _, out var before) && before.X == 200f);
+
+        byte[] mask = layers.BuildHiddenNodeMask(nodeLayers, individuallyHidden);
+        Assert.Equal(layerSize * 2 + 1, model.ApplyHiddenMask(mask));
+        Assert.Equal(0, model.ApplyHiddenMask(mask));
+        viewA.Render();
+        viewB.Render();
+        Assert.True(viewA.GetExtents(out _, out var afterA) && afterA.X == 10f);
+        Assert.True(viewB.GetExtents(out _, out var afterB) && afterB.X == 10f);
+        Assert.Equal(new[] { layerSize * 2 }, viewB.GetSelectedIndices());
+
+        layers.AllLayersOn();
+        layers.ThawAllLayers();
+        mask = layers.BuildHiddenNodeMask(nodeLayers, individuallyHidden);
+        Assert.Equal(layerSize * 2, model.ApplyHiddenMask(mask));
+        Assert.Equal(1, mask[^1]);
+        Assert.True(viewB.GetExtents(out _, out var restored) && restored.X == 200f);
+        Assert.Equal(nodeLayers.Length, model.Count);
+
+        static CadMeshCLI Line(float end) => new()
+        {
+            Vertices = [0, 0, 0, end, 0, 0],
+            Edges = [0, 1]
+        };
     }
 
     [Fact]

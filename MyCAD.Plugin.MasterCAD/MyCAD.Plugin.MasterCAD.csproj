@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MasterCAD Toolkit - plugin .NET mau chuan AutoCAD-style cho host MyCAD.
+    Build ra MasterCAD.dll -> NETLOAD vao MyCAD (hoac copy vao Plugins\ de host tu dong load).
+
+    LUU Y: Khong bao gio reference project MyCAD.csproj (la host).
+    - Trong solution : ProjectReference toi MyCAD.AutoCAD.Compat (shim API Autodesk.AutoCAD.*)
+    - Ngoai solution : reference SDK\bin\x64\MyCAD.AutoCAD.Compat.dll
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MasterCAD</RootNamespace>
+    <AssemblyName>MasterCAD</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Mặc định ProjectReference đã copy MyCAD.AutoCAD.Compat.dll sang output -->
+    <ProjectReference Include="..\MyCAD.AutoCAD.Compat\MyCAD.AutoCAD.Compat.csproj" />
+  </ItemGroup>
+
+  <!-- Copy MasterCAD.dll vao thu muc Plugins\ cua host MyCAD de tu dong load luc khoi dong -->
+  <Target Name="CopyToHostPlugins" AfterTargets="Build"
+          Condition="Exists('..\MyCAD\bin\x64\$(Configuration)\net8.0-windows')">
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="..\MyCAD\bin\x64\$(Configuration)\net8.0-windows\Plugins\" />
+    <Message Importance="high" Text="[MasterCAD] Copied $(TargetFileName) to MyCAD Plugins folder." />
+  </Target>
+
+</Project>

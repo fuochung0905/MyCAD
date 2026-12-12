@@ -49,10 +49,12 @@ namespace Autodesk.AutoCAD.EditorInput
 
     public sealed class PromptEntityOptions : PromptOptions
     {
+        internal List<(Type Type, bool Exact)> AllowedClasses { get; } = new();
+        internal string RejectMessage { get; private set; } = string.Empty;
         public bool AllowObjectOnLockedLayer { get; set; }
         public PromptEntityOptions(string message) { Message = message; }
-        public void SetRejectMessage(string message) { }
-        public void AddAllowedClass(Type type, bool exactMatch) { }
+        public void SetRejectMessage(string message) => RejectMessage = message;
+        public void AddAllowedClass(Type type, bool exactMatch) => AllowedClasses.Add((type, exactMatch));
     }
 
     public sealed class SelectionTextInputEventArgs : EventArgs

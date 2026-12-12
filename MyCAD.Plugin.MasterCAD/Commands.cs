@@ -18,7 +18,7 @@ namespace MasterCAD
         private static Document Doc =>
             Application.DocumentManager.MdiActiveDocument
             ?? throw new Autodesk.AutoCAD.Runtime.Exception(
-                ErrorStatus.NotApplicable, "Không có Document active.");
+                ErrorStatus.NotApplicable, "No active document.");
 
         private static Editor Ed => Doc.Editor;
 
@@ -32,8 +32,8 @@ namespace MasterCAD
             Ed.WriteMessage($"\n[MCD_HELLO] MyCAD host version: {acadVersion}");
             Application.ShowAlertDialog(
                 $"MasterCAD Toolkit v{MasterCADApp.Version}\n" +
-                $"Đang chạy trên MyCAD (API compat {acadVersion}).\n\n" +
-                "Đây là plugin .NET mẫu nạp bằng NETLOAD.");
+                $"Running on MyCAD (compatible API {acadVersion}).\n\n" +
+                "This sample .NET plugin was loaded with NETLOAD.");
         }
 
         // ------------------------------------------------------------------
@@ -42,10 +42,10 @@ namespace MasterCAD
         [CommandMethod("MCD_LINE")]
         public void DrawLine()
         {
-            var p1 = Ed.GetPoint("\n[MCD_LINE] Điểm đầu: ");
+            var p1 = Ed.GetPoint("\n[MCD_LINE] Specify start point: ");
             if (p1.Status != PromptStatus.OK) return;
 
-            var p2Opt = new PromptPointOptions("\n[MCD_LINE] Điểm cuối: ")
+            var p2Opt = new PromptPointOptions("\n[MCD_LINE] Specify end point: ")
             {
                 UseBasePoint = true,
                 BasePoint = p1.Value,
@@ -63,7 +63,7 @@ namespace MasterCAD
             tx.AddNewlyCreatedDBObject(line, true);
             tx.Commit();  // CommitTransaction đồng bộ entity vào viewport MyCAD
 
-            Ed.WriteMessage($"\n[MCD_LINE] Đã vẽ Line dài {line.Length:F2} đơn vị.");
+            Ed.WriteMessage($"\n[MCD_LINE] Created a line {line.Length:F2} units long.");
         }
 
         // ------------------------------------------------------------------
@@ -72,10 +72,10 @@ namespace MasterCAD
         [CommandMethod("MCD_CIRCLE")]
         public void DrawCircle()
         {
-            var center = Ed.GetPoint("\n[MCD_CIRCLE] Tâm đường tròn: ");
+            var center = Ed.GetPoint("\n[MCD_CIRCLE] Specify center point: ");
             if (center.Status != PromptStatus.OK) return;
 
-            var rOpt = new PromptDoubleOptions("\n[MCD_CIRCLE] Bán kính: ")
+            var rOpt = new PromptDoubleOptions("\n[MCD_CIRCLE] Specify radius: ")
             {
                 DefaultValue = 25.0,
                 UseDefaultValue = true,
@@ -94,7 +94,7 @@ namespace MasterCAD
             tx.AddNewlyCreatedDBObject(circle, true);
             tx.Commit();
 
-            Ed.WriteMessage($"\n[MCD_CIRCLE] Đã vẽ Circle R={radius.Value:F2}, diện tích {circle.Area:F2}.");
+            Ed.WriteMessage($"\n[MCD_CIRCLE] Created a circle with radius {radius.Value:F2} and area {circle.Area:F2}.");
         }
 
         // ------------------------------------------------------------------
@@ -103,10 +103,10 @@ namespace MasterCAD
         [CommandMethod("MCD_RECT")]
         public void DrawRectangle()
         {
-            var c1 = Ed.GetPoint("\n[MCD_RECT] Góc thứ nhất: ");
+            var c1 = Ed.GetPoint("\n[MCD_RECT] Specify first corner: ");
             if (c1.Status != PromptStatus.OK) return;
 
-            var c2Opt = new PromptPointOptions("\n[MCD_RECT] Góc đối diện: ")
+            var c2Opt = new PromptPointOptions("\n[MCD_RECT] Specify opposite corner: ")
             {
                 UseBasePoint = true,
                 BasePoint = c1.Value,
@@ -137,7 +137,7 @@ namespace MasterCAD
             tx.AddNewlyCreatedDBObject(rect, true);
             tx.Commit();
 
-            Ed.WriteMessage($"\n[MCD_RECT] Đã vẽ Rectangle {rect.Length:F2} chu vi.");
+            Ed.WriteMessage($"\n[MCD_RECT] Created a rectangle with perimeter {rect.Length:F2}.");
         }
 
         // ------------------------------------------------------------------
@@ -152,7 +152,7 @@ namespace MasterCAD
                 as BlockTableRecord;
             if (ms == null)
             {
-                Ed.WriteMessage("\n[MCD_COUNT] Không mở được Model space.");
+                Ed.WriteMessage("\n[MCD_COUNT] Could not open model space.");
                 return;
             }
 
@@ -164,7 +164,7 @@ namespace MasterCAD
                 .ToList();
 
             int total = groups.Sum(g => g.Count());
-            Ed.WriteMessage($"\n[MCD_COUNT] BOM Model space — {total} entity:");
+            Ed.WriteMessage($"\n[MCD_COUNT] Model space BOM ({total} entities):");
             foreach (var g in groups)
                 Ed.WriteMessage($"\n  {g.Key,-12} : {g.Count()} pcs");
 
@@ -179,21 +179,21 @@ namespace MasterCAD
         [CommandMethod("MCD_SELECT")]
         public void InspectEntity()
         {
-            var pick = Ed.GetEntity("\n[MCD_SELECT] Chọn entity để kiểm tra: ");
+            var pick = Ed.GetEntity("\n[MCD_SELECT] Select an entity to inspect: ");
             if (pick.Status != PromptStatus.OK)
             {
-                Ed.WriteMessage("\n[MCD_SELECT] Đã huỷ chọn.");
+                Ed.WriteMessage("\n[MCD_SELECT] Selection canceled.");
                 return;
             }
 
             using var tx = Doc.Database.TransactionManager.StartTransaction();
             if (tx.GetObject(pick.ObjectId, OpenMode.ForRead) is not Entity ent)
             {
-                Ed.WriteMessage("\n[MCD_SELECT] ObjectId không trỏ tới Entity.");
+                Ed.WriteMessage("\n[MCD_SELECT] The selected object is not an entity.");
                 return;
             }
 
-            Ed.WriteMessage($"\n[MCD_SELECT] Loại: {ent.GetType().Name}" +
+            Ed.WriteMessage($"\n[MCD_SELECT] Type: {ent.GetType().Name}" +
                             $" | Layer: {ent.Layer}" +
                             $" | Handle: {ent.Handle}");
         }

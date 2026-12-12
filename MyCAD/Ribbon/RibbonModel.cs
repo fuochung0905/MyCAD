@@ -247,6 +247,38 @@ namespace MyCAD.CSharp.Ribbon
         private readonly HashSet<string> _probingDirs = new(StringComparer.OrdinalIgnoreCase);
         private bool _resolverHooked;
 
+        internal bool IsLoaded(string path) => _loadedAssemblyPaths.Contains(Path.GetFullPath(path));
+
+        internal static string? GetInlinePluginPath(string command)
+        {
+            var input = command.AsSpan().Trim();
+            int separator = input.IndexOfAny(' ', '\t');
+            if (separator < 0 ||
+                (!input[..separator].Equals("NETLOAD", StringComparison.OrdinalIgnoreCase) &&
+                 !input[..separator].Equals("APPLOAD", StringComparison.OrdinalIgnoreCase)))
+                return null;
+            var path = input[(separator + 1)..].Trim().Trim('"');
+            return path.IsEmpty ? null : path.ToString();
+        }
+
+        internal static bool IsLegacySampleAssembly(string path)
+        {
+            if (!string.Equals(Path.GetFileName(path), "MasterCAD.dll", StringComparison.OrdinalIgnoreCase))
+                return false;
+            using var file = File.OpenRead(path);
+            using var pe = new System.Reflection.PortableExecutable.PEReader(file);
+            if (!pe.HasMetadata) return false;
+            var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+            foreach (var handle in metadata.TypeDefinitions)
+            {
+                var type = metadata.GetTypeDefinition(handle);
+                if (metadata.StringComparer.Equals(type.Namespace, "MasterCAD") &&
+                    metadata.StringComparer.Equals(type.Name, "MasterCADApp"))
+                    return true;
+            }
+            return false;
+        }
+
         public void Register(IMyCadPlugin plugin, IPluginHost host)
         {
             if (LoadedPlugins.Any(p => p.GetType() == plugin.GetType()))
@@ -315,8 +347,8 @@ namespace MyCAD.CSharp.Ribbon
                 }
                 throw;
             }
-            _loadedAssemblyPaths.Add(fullPath);
             int count = RegisterAssemblyEntries(asm, fullPath, host);
+            _loadedAssemblyPaths.Add(fullPath);
 
             // Nếu IExtensionApplication.Initialize() tự nạp thêm các DLL plugin con cùng thư mục (vd: MasterCAD.dll -> MechanicalToolkit.dll...),
             // tự động đăng ký [CommandMethod] của các DLL đó vào MyCAD.
@@ -337,8 +369,8 @@ namespace MyCAD.CSharp.Ribbon
                     fileName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                _loadedAssemblyPaths.Add(locFull);
                 count += RegisterAssemblyEntries(loadedAsm, locFull, host);
+                _loadedAssemblyPaths.Add(locFull);
             }
 
             if (host is MainWindow mw)
@@ -358,6 +390,8 @@ namespace MyCAD.CSharp.Ribbon
             }
             catch (ReflectionTypeLoadException ex)
             {
+                foreach (var message in ex.LoaderExceptions.Where(e => e != null).Select(e => e!.Message).Distinct())
+                    host.Log($"> [Plugin] {Path.GetFileName(fullPath)}: {message}");
                 types = ex.Types.Where(t => t != null).Cast<Type>().ToArray();
             }
 
@@ -387,7 +421,7 @@ namespace MyCAD.CSharp.Ribbon
 
             // 3. AutoCAD [CommandMethod("...")]
             int cmdCount = 0;
-            foreach (var type in types.Where(t => t.IsClass && !t.IsAbstract))
+            foreach (var type in types.Where(t => t.IsClass && (!t.IsAbstract || t.IsSealed)))
             {
                 object? instance = null;
                 foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static))

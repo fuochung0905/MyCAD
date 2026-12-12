@@ -2,7 +2,7 @@
 
   <!--
     MasterCAD Toolkit - plugin .NET mau chuan AutoCAD-style cho host MyCAD.
-    Build ra MasterCAD.dll -> NETLOAD vao MyCAD (hoac copy vao Plugins\ de host tu dong load).
+    Build ra MyCAD.Sample.MasterCAD.dll -> NETLOAD vao MyCAD.
 
     LUU Y: Khong bao gio reference project MyCAD.csproj (la host).
     - Trong solution : ProjectReference toi MyCAD.AutoCAD.Compat (shim API Autodesk.AutoCAD.*)
@@ -16,7 +16,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MasterCAD</RootNamespace>
-    <AssemblyName>MasterCAD</AssemblyName>
+    <AssemblyName>MyCAD.Sample.MasterCAD</AssemblyName>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
@@ -25,7 +25,7 @@
     <ProjectReference Include="..\MyCAD.AutoCAD.Compat\MyCAD.AutoCAD.Compat.csproj" />
   </ItemGroup>
 
-  <!-- Copy MasterCAD.dll vao thu muc Plugins\ cua host MyCAD de tu dong load luc khoi dong -->
+  <!-- Copy the sample plugin into the host's startup plugin folder. -->
   <Target Name="CopyToHostPlugins" AfterTargets="Build"
           Condition="Exists('..\MyCAD\bin\x64\$(Configuration)\net8.0-windows')">
     <Copy SourceFiles="$(TargetPath)"

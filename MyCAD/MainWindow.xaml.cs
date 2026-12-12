@@ -3714,6 +3714,11 @@ namespace MyCAD.CSharp
             if (cmd == "REPEAT") cmd = _commandManager.LastCommand;
             if (_isRecordingMacro && cmd != "ACTRECORD" && cmd != "ACTSTOP" && cmd != "ACTPLAY")
                 _recordedMacro.Add(rawCmd);
+            if (PluginManager.GetInlinePluginPath(rawCmd) is { } pluginPath)
+            {
+                _ = LoadPluginFromCommandAsync(pluginPath);
+                return;
+            }
             if (_pluginCommands.TryGetValue(cmd, out var pluginHandler))
             {
                 pluginHandler(this);
@@ -4734,11 +4739,11 @@ namespace MyCAD.CSharp
                     var ofd = new Microsoft.Win32.OpenFileDialog
                     {
                         Filter = "CAD Plugin (*.dll;*.arx)|*.dll;*.arx|All Files (*.*)|*.*",
-                        Title = "Load Plugin Assembly (NETLOAD / ARXLOAD)"
+                        Title = "Load Plugin"
                     };
-                    if (ofd.ShowDialog() == true)
+                    if (ofd.ShowDialog(this) == true)
                     {
-                        LoadPluginDllSafe(ofd.FileName);
+                        _ = LoadPluginFromCommandAsync(ofd.FileName);
                     }
                     break;
                 }
@@ -4752,10 +4757,27 @@ namespace MyCAD.CSharp
             }
         }
 
+        private async Task LoadPluginFromCommandAsync(string dllPath)
+        {
+            using var loading = BeginLoading($"Loading {System.IO.Path.GetFileName(dllPath)}...");
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            LoadPluginDllSafe(dllPath);
+        }
+
         private void LoadPluginDllSafe(string dllPath)
         {
             try
             {
+                if (_pluginManager.IsLoaded(dllPath))
+                {
+                    Log($"> NETLOAD: '{System.IO.Path.GetFileName(dllPath)}' is already loaded.");
+                    return;
+                }
+                if (System.IO.File.Exists(dllPath) && PluginManager.IsLegacySampleAssembly(dllPath))
+                {
+                    Log("> NETLOAD: Skipped the legacy MasterCAD sample. The updated sample is named MyCAD.Sample.MasterCAD.dll.");
+                    return;
+                }
                 int loaded = _pluginManager.LoadFromAssembly(dllPath, this);
                 AppendStartupPluginLog($"OK: {dllPath} (loaded={loaded})");
                 if (loaded == 0)
@@ -4786,11 +4808,10 @@ namespace MyCAD.CSharp
                 string line = rawLine.Trim();
                 if (string.IsNullOrWhiteSpace(line) || line.StartsWith(";") || line.StartsWith("#"))
                     continue;
-                if (line.StartsWith("NETLOAD ", StringComparison.OrdinalIgnoreCase))
+                if (PluginManager.GetInlinePluginPath(line) is { } path)
                 {
-                    string arg = line.Substring(8).Trim().Trim('"');
-                    if (!string.IsNullOrWhiteSpace(arg))
-                        LoadPluginDllSafe(arg);
+                    string directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(scriptPath))!;
+                    LoadPluginDllSafe(System.IO.Path.GetFullPath(path, directory));
                 }
             }
         }

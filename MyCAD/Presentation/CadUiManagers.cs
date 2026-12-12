@@ -222,9 +222,13 @@ namespace MyCAD.CSharp.Presentation
                     hiddenLayers.Add(layer.Name);
 
             var mask = new byte[nodeLayers.Count];
-            for (int i = 0; i < mask.Length; ++i)
-                if (individuallyHidden.Contains(i) || hiddenLayers.Contains(nodeLayers[i]))
-                    mask[i] = 1;
+            if (hiddenLayers.Count > 0)
+                for (int i = 0; i < mask.Length; ++i)
+                    if (hiddenLayers.Contains(nodeLayers[i]))
+                        mask[i] = 1;
+            foreach (int index in individuallyHidden)
+                if ((uint)index < (uint)mask.Length)
+                    mask[index] = 1;
             return mask;
         }
         public string CurrentLayer { get; private set; } = "0";
@@ -233,7 +237,7 @@ namespace MyCAD.CSharp.Presentation
 
         public LayerManager()
         {
-            AddOrUpdate("0", 7);
+            OrderedLayers.Add(AddOrUpdate("0", 7));
             AddOrUpdate("3D_SOLIDS", 4);
             AddOrUpdate("CUT_OUTER", 1);
             AddOrUpdate("DIMENSIONS", 3);

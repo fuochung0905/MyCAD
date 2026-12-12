@@ -1,6 +1,6 @@
 # Hướng Dẫn Viết Plugin .NET Cho MyCAD (MasterCAD-style) — Build DLL & NETLOAD
 
-Tài liệu này hướng dẫn cách viết 1 project plugin CAD kiểu AutoCAD/MasterCAD, build ra file `.dll` rồi nạp vào **MyCAD** bằng lệnh `NETLOAD`. Project mẫu tham khảo: [`MyCAD.Plugin.MasterCAD/`](`../MyCAD.Plugin.MasterCAD/`) (build ra `MasterCAD.dll`).
+Tài liệu này hướng dẫn cách viết 1 project plugin CAD kiểu AutoCAD/MasterCAD, build ra file `.dll` rồi nạp vào **MyCAD** bằng lệnh `NETLOAD`. Project mẫu tham khảo: [`MyCAD.Plugin.MasterCAD/`](`../MyCAD.Plugin.MasterCAD/`) (build ra `MyCAD.Sample.MasterCAD.dll`).
 
 ---
 
@@ -139,7 +139,7 @@ Lưu ý hạn chế: shim Database là **in-session** — chỉ những entity d
 
 ```bash
 dotnet build MyCAD.Plugin.MasterCAD/MyCAD.Plugin.MasterCAD.csproj -c Debug
-# -> MyCAD.Plugin.MasterCAD\bin\Debug\net8.0-windows\MasterCAD.dll
+# -> MyCAD.Plugin.MasterCAD\bin\Debug\net8.0-windows\MyCAD.Sample.MasterCAD.dll
 ```
 
 3 cách nạp vào MyCAD:

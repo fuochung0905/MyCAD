@@ -15,7 +15,7 @@ namespace MasterCAD
     public sealed class MasterCADApp : IExtensionApplication
     {
         public const string Version = "1.0.0";
-        public const string RibbonTabId = "MASTERCAD";
+        public const string RibbonTabId = "MYCAD_SAMPLE_TOOLKIT";
 
         public void Initialize()
         {
@@ -50,26 +50,26 @@ namespace MasterCAD
 
             var tab = new RibbonTab
             {
-                Title = "MasterCAD",
+                Title = "Sample Toolkit",
                 Id = RibbonTabId
             };
 
             var drawPanel = new RibbonPanel
             {
-                Source = new RibbonPanelSource { Title = "MasterCAD Tools", Id = "MCD_TOOLS" }
+                Source = new RibbonPanelSource { Title = "Sample Commands", Id = "MCD_TOOLS" }
             };
             AddCommandButton(drawPanel, "Hello", "MCD_HELLO",
-                "Chào hỏi + hiện phiên bản MyCAD host.", large: false);
+                "Show the MyCAD host version.", large: false);
             AddCommandButton(drawPanel, "Line", "MCD_LINE",
-                "Vẽ đường thẳng: pick 2 điểm.", large: true);
+                "Draw a line between two points.", large: true);
             AddCommandButton(drawPanel, "Circle", "MCD_CIRCLE",
-                "Vẽ đường tròn: chọn tâm + nhập bán kính.", large: true);
+                "Draw a circle by specifying its center and radius.", large: true);
             AddCommandButton(drawPanel, "Rectangle", "MCD_RECT",
-                "Vẽ hình chữ nhật: pick 2 góc đối.", large: true);
+                "Draw a rectangle by specifying opposite corners.", large: true);
             AddCommandButton(drawPanel, "Count BOM", "MCD_COUNT",
-                "Đếm & thống kê entity trong Model space.", large: false);
+                "Count model space entities by type.", large: false);
             AddCommandButton(drawPanel, "Inspect", "MCD_SELECT",
-                "Chọn 1 entity để xem loại & layer.", large: false);
+                "Show the type and layer of a selected entity.", large: false);
 
             tab.Panels.Add(drawPanel);
             ribbon.Tabs.Add(tab);

@@ -49,10 +49,10 @@ public class GsViewModelSharingTests
         var layers = new LayerManager();
         layers.AddOrUpdate("Roads", 7).IsOff = true;
         layers.AddOrUpdate("Contours", 7).IsFrozen = true;
-        layers.AddOrUpdate("Labels", 7).IsLocked = true;
+        layers.AddOrUpdate("0", 7).IsLocked = true;
         var nodeLayers = Enumerable.Repeat("roads", layerSize)
             .Concat(Enumerable.Repeat("CONTOURS", layerSize))
-            .Concat(Enumerable.Repeat("Labels", layerSize)).ToArray();
+            .Concat(Enumerable.Repeat("0", layerSize)).ToArray();
         var individuallyHidden = new HashSet<int> { nodeLayers.Length - 1 };
 
         using var model = new GsModelCLI(GsModelRenderType.Main);
@@ -87,6 +87,10 @@ public class GsViewModelSharingTests
         Assert.Equal(1, mask[^1]);
         Assert.True(viewB.GetExtents(out _, out var restored) && restored.X == 200f);
         Assert.Equal(nodeLayers.Length, model.Count);
+
+        layers.TurnOffLayers(["0"]);
+        mask = layers.BuildHiddenNodeMask(nodeLayers, individuallyHidden);
+        Assert.Equal(layerSize - 1, model.ApplyHiddenMask(mask));
 
         static CadMeshCLI Line(float end) => new()
         {
